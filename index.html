@@ -23,7 +23,6 @@
 
   #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 
-  /* >>> Таймер сверху, не мешает розе */
   #timer {
     position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top));
     transform: translateX(-50%);
@@ -70,7 +69,6 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
-  /* >>> всплывающее сердечко при клике */
   .heart-pop {
     position: fixed; z-index: 9;
     pointer-events: none;
@@ -97,8 +95,7 @@
   }
   .ui-btn:hover { background: rgba(60, 10, 30, 0.55); border-color: rgba(255, 190, 215, 0.55); }
   .ui-btn:active { transform: scale(0.94); }
-  #btnMusic { top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
-  #btnShare { top: calc(14px + env(safe-area-inset-top)); right: calc(62px + env(safe-area-inset-right)); }
+  #btnShare { top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
 </style>
 
 <script type="importmap">
@@ -119,7 +116,6 @@
   </div>
   <div id="toast"></div>
 
-  <div class="ui-btn" id="btnMusic" title="Музыка">♫</div>
   <div class="ui-btn" id="btnShare" title="Поделиться">↗</div>
 
 <script type="module">
@@ -868,127 +864,7 @@ if (ENABLE_BLOOM) {
 }
 console.log('Bloom enabled:', ENABLE_BLOOM);
 
-// ==================== ТЁПЛАЯ МУЗЫКА (мажор + колокольчики) ====================
-let audioCtx = null;
-let musicGain = null;
-let musicPadGain = null;
-let musicOn = false;
-let bellTimer = null;
-
-const PENTA = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33]; // C D E G A C D
-
-function buildMusic() {
-  if (audioCtx) return;
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  } catch (e) { return; }
-
-  musicGain = audioCtx.createGain();
-  musicGain.gain.value = 0;
-  musicGain.connect(audioCtx.destination);
-
-  // Мягкий мажорный пэд C–E–G (терция — тепло)
-  musicPadGain = audioCtx.createGain();
-  musicPadGain.gain.value = 0.5;
-  musicPadGain.connect(musicGain);
-
-  const padFreqs = [130.81, 164.81, 196.00, 329.63]; // C3, E3, G3, E4
-  const padGains = [0.30, 0.26, 0.22, 0.10];
-
-  padFreqs.forEach((f, i) => {
-    const o = audioCtx.createOscillator();
-    o.type = 'sine';
-    o.frequency.value = f;
-
-    const g = audioCtx.createGain();
-    g.gain.value = padGains[i];
-
-    const lfo = audioCtx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.04 + i * 0.011;
-    const lfoGain = audioCtx.createGain();
-    lfoGain.gain.value = padGains[i] * 0.4;
-    lfo.connect(lfoGain).connect(g.gain);
-
-    o.connect(g).connect(musicPadGain);
-    o.start();
-    lfo.start();
-  });
-
-  // Редкие нежные колокольчики из пентатоники
-  scheduleBell();
-}
-
-function scheduleBell() {
-  clearTimeout(bellTimer);
-  if (!audioCtx || !musicOn) return;
-  bellTimer = setTimeout(() => {
-    if (audioCtx && musicOn) {
-      playBell();
-      scheduleBell();
-    }
-  }, 1800 + Math.random() * 2600);
-}
-
-function playBell() {
-  if (!audioCtx) return;
-  const now = audioCtx.currentTime;
-  const freq = PENTA[Math.floor(Math.random() * PENTA.length)];
-
-  const o = audioCtx.createOscillator();
-  o.type = 'sine';
-  o.frequency.value = freq;
-
-  const o2 = audioCtx.createOscillator();
-  o2.type = 'sine';
-  o2.frequency.value = freq * 2.01;
-
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(0.045, now + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
-
-  const g2 = audioCtx.createGain();
-  g2.gain.value = 0.35;
-
-  o.connect(g);
-  o2.connect(g2).connect(g);
-  g.connect(musicGain);
-
-  o.start(now); o.stop(now + 1.5);
-  o2.start(now); o2.stop(now + 1.5);
-}
-
-function setMusic(on) {
-  if (!audioCtx) buildMusic();
-  if (!audioCtx) return;
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-
-  musicOn = on;
-  const now = audioCtx.currentTime;
-  musicGain.gain.cancelScheduledValues(now);
-  musicGain.gain.setValueAtTime(musicGain.gain.value, now);
-  musicGain.gain.linearRampToValueAtTime(on ? 0.055 : 0.0, now + 1.4);
-
-  localStorage.setItem('rose_music', on ? '1' : '0');
-  document.getElementById('btnMusic').textContent = on ? '♫' : '♪';
-
-  if (on) scheduleBell();
-  else clearTimeout(bellTimer);
-}
-
-const btnMusic = document.getElementById('btnMusic');
-btnMusic.addEventListener('click', (e) => {
-  e.stopPropagation();
-  setMusic(!musicOn);
-});
-
-let musicArmed = localStorage.getItem('rose_music') !== '0';
-document.addEventListener('pointerdown', function firstGesture() {
-  document.removeEventListener('pointerdown', firstGesture);
-  if (musicArmed) setMusic(true);
-}, { once: true });
-
+// ==================== КНОПКА ПОДЕЛИТЬСЯ ====================
 document.getElementById('btnShare').addEventListener('click', async (e) => {
   e.stopPropagation();
   const url = location.href;
@@ -1052,10 +928,10 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   }
 });
 
-// ==================== ТАЙМЕР СВЕРХУ ====================
+// ==================== ТАЙМЕР СВЕРХУ (от 13.08.2026 14:24) ====================
 (function togetherTimer() {
   const el = document.getElementById('timer');
-  const START = new Date(2026, 7, 13, 0, 0, 0);
+  const START = new Date(2026, 7, 13, 14, 24, 0);
   let dimTimer = null;
 
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -1106,7 +982,7 @@ const roseCenterView  = new THREE.Vector3();
 let fpsFrames = 0, fpsAcc = 0, fpsChecked = false;
 
 let lastUserInteract = 0;
-const IDLE_BEFORE_ORBIT = 8; // секунд
+const IDLE_BEFORE_ORBIT = 8;
 
 controls.addEventListener('start', () => { lastUserInteract = clock.elapsedTime; });
 renderer.domElement.addEventListener('pointerdown', () => { lastUserInteract = clock.elapsedTime; });
@@ -1139,7 +1015,6 @@ function animate() {
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
   hitSphere.rotation.copy(rose.rotation);
 
-  // >>> авто-облёт камеры после простоя
   if (t - lastUserInteract > IDLE_BEFORE_ORBIT && elapsed > 5.0) {
     const radius = camera.position.length();
     const angle = Math.atan2(camera.position.x, camera.position.z) + dt * 0.18;
