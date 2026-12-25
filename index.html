@@ -69,9 +69,9 @@ renderer.setClearColor(0x000000, 1);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.FogExp2(0x000000, 0.03);
+scene.fog = new THREE.FogExp2(0x000000, 0.028);
 
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(0, 1.5, 5.2);
 camera.lookAt(0, 0.65, 0);
 
@@ -167,7 +167,7 @@ const NUM_PETALS = 20;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 for (let i = 0; i < NUM_PETALS; i++) {
-  const t = i / (NUM_PETALS - 1); // 0 внутренний → 1 внешний
+  const t = i / (NUM_PETALS - 1);
 
   const surf = petalSurface({
     length: 0.55 + 0.60 * t,
@@ -209,22 +209,14 @@ for (let i = 0; i < NUM_PETALS; i++) {
   }
 }
 
-// --- чашечка под бутоном (5 чашелистиков) ---
+// --- чашечка под бутоном ---
 for (let k = 0; k < 5; k++) {
   const ang = k * (Math.PI * 2 / 5) + 0.3;
   const surf = petalSurface({
-    length: 0.30,
-    width: 0.10,
-    curl: 0.55,
-    cup: 0.35,
-    twist: 0.25,
-    tipSharp: 0.95
+    length: 0.30, width: 0.10,
+    curl: 0.55, cup: 0.35, twist: 0.25, tipSharp: 0.95
   });
-  const basePos = new THREE.Vector3(
-    Math.cos(ang) * 0.10,
-    0.05,
-    Math.sin(ang) * 0.10
-  );
+  const basePos = new THREE.Vector3(Math.cos(ang) * 0.10, 0.05, Math.sin(ang) * 0.10);
   const q = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.95, -ang + Math.PI / 2, 0, 'YXZ')
   );
@@ -274,12 +266,8 @@ for (let i = 0; i <= stemSegments; i++) {
 // --- листья ---
 function addLeafAnchors({ scale = 1, position, euler, densityU = 18, densityV = 12 }) {
   const surf = petalSurface({
-    length: 0.55 * scale,
-    width: 0.24 * scale,
-    curl: 0.15,
-    cup: 0.55,
-    twist: 0.0,
-    tipSharp: 0.85
+    length: 0.55 * scale, width: 0.24 * scale,
+    curl: 0.15, cup: 0.55, twist: 0.0, tipSharp: 0.85
   });
   const q = new THREE.Quaternion().setFromEuler(euler);
 
@@ -336,7 +324,6 @@ const partAttr  = new Float32Array(WORDS);
 const layerAttr = new Float32Array(WORDS);
 const revealAttr = new Float32Array(WORDS);
 
-// part: 0=petal, 1=stem, 2=leaf, 3=sepal
 for (let i = 0; i < WORDS; i++) {
   const a = finalAnchors[i];
   phaseAttr[i] = Math.random() * Math.PI * 2;
@@ -387,11 +374,9 @@ const wordMat = new THREE.ShaderMaterial({
       float local = clamp((uReveal * 1.15 - aReveal) * 2.4, 0.0, 1.0);
       vec3 pos = position;
 
-      // появление: выдвижение из глубины
       pos.z += (1.0 - local) * -0.25;
       pos.xy *= mix(0.55, 1.0, local);
 
-      // «дыхание» лепестков: лёгкое покачивание вдоль нормали
       float breathe = 0.02 * sin(uTime * 1.1 + aPhase * 1.3);
       pos.z += breathe * local;
 
@@ -425,34 +410,29 @@ const wordMat = new THREE.ShaderMaterial({
 
       float hue, sat, val;
       if (vPart < 0.5) {
-        // лепестки: внутренние — насыщенный малиновый, внешние — розово-фиолетовый
         hue = mix(0.97, 0.80, vLayer);
         hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
         sat = 0.90;
-        // внутренние ярче (свет изнутри), внешние темнее
         val = mix(0.78, 0.50, vLayer);
       } else if (vPart < 1.5) {
-        // стебель — тёмно-бордовый
         hue = 0.96; sat = 0.70; val = 0.22;
       } else if (vPart < 2.5) {
-        // листья — тёмно-бордовые с уходом в фиолет
         hue = 0.90; sat = 0.60; val = 0.26;
       } else {
-        // чашелистики — почти тёмные
         hue = 0.94; sat = 0.65; val = 0.20;
       }
 
-      // волна цвета снизу вверх
       hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
 
-      // мерцание + редкие «звёздочки»
       float flicker = 0.80 + 0.20 * sin(uTime * 2.0 + vPhase * 5.0);
       float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
       float bright = (val * flicker + spark * 0.55) * local;
 
-      // финальный «выдох» при завершении появления (короткая волна яркости)
+      // пульс сердцевины
+      float corePulse = 1.0 + 0.15 * sin(uTime * 1.4) * (1.0 - vLayer) * (vPart < 0.5 ? 1.0 : 0.0);
+
       float afterglow = smoothstep(0.85, 1.0, uReveal) * (1.0 - smoothstep(1.0, 1.2, uReveal));
-      bright *= (1.0 + afterglow * 0.8);
+      bright *= (1.0 + afterglow * 0.8) * corePulse;
 
       vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
       vec3 col = base * tex.rgb;
@@ -502,13 +482,184 @@ for (let i = 0; i < WORDS; i++) {
 }
 instanced.instanceMatrix.needsUpdate = true;
 
-// ==================== СБОРКА ====================
+// ==================== СБОРКА РОЗЫ ====================
 const rose = new THREE.Group();
 rose.add(instanced);
-// лёгкий наклон всего цветка — как живой
 rose.rotation.z = 0.08;
 rose.position.set(0, 0.7, 0);
 scene.add(rose);
+
+// ==================== ЗВЁЗДНОЕ НЕБО ====================
+// Большое поле точек вокруг сцены — звёзды с параллаксом.
+function makeStarfield(count = 2200, radiusMin = 18, radiusMax = 60) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const size = new Float32Array(count);
+  const phase = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    // равномерно по сфере
+    const u = Math.random() * 2 - 1;
+    const theta = Math.random() * Math.PI * 2;
+    const r = radiusMin + Math.random() * (radiusMax - radiusMin);
+    const s = Math.sqrt(1 - u * u);
+
+    pos[i * 3 + 0] = r * s * Math.cos(theta);
+    pos[i * 3 + 1] = r * u * 0.7; // чуть сплющено по вертикали
+    pos[i * 3 + 2] = r * s * Math.sin(theta);
+
+    // оттенки: белые, розовые, голубоватые, фиолетовые
+    const tint = Math.random();
+    let cr, cg, cb;
+    if (tint < 0.55) { cr = 1; cg = 1; cb = 1; }                       // белые
+    else if (tint < 0.75) { cr = 1.0; cg = 0.78; cb = 0.88; }          // розовые
+    else if (tint < 0.9) { cr = 0.82; cg = 0.88; cb = 1.0; }           // голубые
+    else { cr = 0.9; cg = 0.75; cb = 1.0; }                            // сиреневые
+
+    // яркость звёзд — от тусклых до ярких
+    const br = 0.35 + Math.random() * 0.65;
+    col[i * 3 + 0] = cr * br;
+    col[i * 3 + 1] = cg * br;
+    col[i * 3 + 2] = cb * br;
+
+    size[i] = 0.35 + Math.random() * 0.9;
+    phase[i] = Math.random() * Math.PI * 2;
+  }
+
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color',    new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aPhase',   new THREE.BufferAttribute(phase, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime:   { value: 0 },
+      uPixel:  { value: renderer.getPixelRatio() },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute float aSize;
+      attribute float aPhase;
+      varying vec3 vColor;
+      varying float vTwinkle;
+      uniform float uTime;
+      uniform float uPixel;
+
+      void main() {
+        vColor = color;
+        vTwinkle = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase * 3.0);
+
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+
+        // размер уменьшается с расстоянием
+        gl_PointSize = aSize * uPixel * (220.0 / -mv.z);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec3 vColor;
+      varying float vTwinkle;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c);
+        if (d > 0.5) discard;
+        // мягкий круг с неоновым ореолом
+        float core = smoothstep(0.5, 0.0, d);
+        float halo = smoothstep(0.5, 0.15, d) * 0.45;
+        float a = core + halo;
+        gl_FragColor = vec4(vColor * (1.0 + vTwinkle), a * vTwinkle);
+      }
+    `,
+    vertexColors: true
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return { points, mat };
+}
+
+const { points: starfield, mat: starMat } = makeStarfield(2200, 18, 60);
+scene.add(starfield);
+
+// ==================== ПАРЯЩАЯ ПЫЛЬЦА ВОКРУГ РОЗЫ ====================
+// Мелкие светящиеся частицы, которые медленно плывут вверх.
+function makePollen(count = 260) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  const seed = new Float32Array(count);
+  const size = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const r = 0.6 + Math.random() * 1.8;
+    const a = Math.random() * Math.PI * 2;
+    const y = -1.4 + Math.random() * 2.4;
+    pos[i * 3 + 0] = Math.cos(a) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(a) * r;
+    seed[i] = Math.random() * 100;
+    size[i] = 0.4 + Math.random() * 0.8;
+  }
+
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed',    new THREE.BufferAttribute(seed, 1));
+  geo.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime:  { value: 0 },
+      uPixel: { value: renderer.getPixelRatio() },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute float aSeed;
+      attribute float aSize;
+      varying float vSeed;
+      uniform float uTime;
+      uniform float uPixel;
+
+      void main() {
+        vSeed = aSeed;
+        vec3 p = position;
+        // медленный подъём + лёгкое покачивание
+        p.y += mod(uTime * 0.12 + aSeed * 0.13, 2.8) - 1.4;
+        p.x += 0.15 * sin(uTime * 0.5 + aSeed);
+        p.z += 0.15 * cos(uTime * 0.45 + aSeed * 1.7);
+
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = aSize * uPixel * (240.0 / -mv.z);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying float vSeed;
+      uniform float uTime;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c);
+        if (d > 0.5) discard;
+        float a = smoothstep(0.5, 0.0, d);
+
+        // розово-золотистый оттенок пыльцы
+        float hue = mix(0.95, 0.85, fract(vSeed));
+        vec3 col = mix(vec3(1.0, 0.55, 0.75), vec3(1.0, 0.85, 0.55), fract(vSeed * 0.37));
+        float tw = 0.5 + 0.5 * sin(uTime * 2.0 + vSeed * 4.0);
+        gl_FragColor = vec4(col * (0.7 + 0.7 * tw), a * (0.35 + 0.35 * tw));
+      }
+    `
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return { points, mat };
+}
+
+const { points: pollen, mat: pollenMat } = makePollen(260);
+rose.add(pollen); // пыльца вращается вместе с розой, чтобы «обнимать» её
 
 // ==================== BLOOM ====================
 let composer = null;
@@ -526,7 +677,7 @@ if (ENABLE_BLOOM) {
 
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    1.25,   // strength
+    1.15,   // strength
     0.85,   // radius
     0.10    // threshold
   );
@@ -548,7 +699,15 @@ function animate() {
   uniforms.uReveal.value = THREE.MathUtils.clamp(elapsed / 4.5, 0, 1);
   uniforms.uTime.value = t;
 
-  // плавное вращение с лёгким покачиванием
+  // звёзды и пыльца
+  starMat.uniforms.uTime.value = t;
+  pollenMat.uniforms.uTime.value = t;
+
+  // едва заметное вращение звёздного неба (параллакс)
+  starfield.rotation.y = t * 0.01;
+  starfield.rotation.x = 0.1 * Math.sin(t * 0.05);
+
+  // роза вращается и покачивается
   rose.rotation.y += dt * 0.16;
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
 
@@ -565,6 +724,8 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  starMat.uniforms.uPixel.value = renderer.getPixelRatio();
+  pollenMat.uniforms.uPixel.value = renderer.getPixelRatio();
   if (composer) {
     composer.setSize(window.innerWidth, window.innerHeight);
     if (bloomPass) bloomPass.setSize(window.innerWidth, window.innerHeight);
