@@ -1,1 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#000000" />
+<title>Для тебя</title>
 
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  #scene {
+    display: block;
+    width: 100%; height: 100%;
+    touch-action: none;
+  }
+
+  #caption {
+    position: fixed;
+    left: 0; right: 0;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    text-align: center;
+    font-family: "Georgia", "Times New Roman", serif;
+    font-size: 13px;
+    line-height: 1.6;
+    letter-spacing: 0.04em;
+    color: #ffd6e0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 1.6s ease 0.4s;
+    text-shadow: 0 0 12px rgba(255, 120, 160, 0.35);
+  }
+  #caption.visible { opacity: 0.55; }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="caption">
+    Для тебя, Еся.<br />
+    Каждое слово — от всего сердца.
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('scene');
+
+const renderer = new THREE.WebGLRenderer({
+  canvas, antialias: true, powerPreference: 'high-performance', alpha: false
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0.6, 4.2);
+camera.lookAt(0, 0.4, 0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 1.6;
+controls.maxDistance = 7.5;
+controls.minPolarAngle = Math.PI * 0.15;
+controls.maxPolarAngle = Math.PI * 0.75;
+controls.target.set(0, 0.4, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const keyLight = new THREE.PointLight(0xff5a8a, 3, 20); keyLight.position.set(2, 3, 3); scene.add(keyLight);
+const fillLight = new THREE.PointLight(0x8a5aff, 2, 20); fillLight.position.set(-3, 1, -2); scene.add(fillLight);
+
+const testGroup = new THREE.Group();
+
+const torus = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(0.55, 0.18, 160, 24),
+  new THREE.MeshStandardMaterial({
+    color: 0xff2e63, roughness: 0.35, metalness: 0.15,
+    emissive: 0x5a0020, emissiveIntensity: 0.8
+  })
+);
+testGroup.add(torus);
+
+const halo = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(0.62, 0.26, 160, 24),
+  new THREE.MeshBasicMaterial({
+    color: 0xff2e63, transparent: true, opacity: 0.12,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  })
+);
+testGroup.add(halo);
+
+testGroup.position.set(0, 0.4, 0);
+scene.add(testGroup);
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  testGroup.rotation.y += dt * 0.25;
+  testGroup.rotation.x += dt * 0.08;
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) renderer.setAnimationLoop(null);
+  else { clock.getDelta(); animate(); }
+});
+
+setTimeout(() => document.getElementById('caption').classList.add('visible'), 1000);
+</script>
+</body>
+</html>
