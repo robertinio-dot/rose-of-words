@@ -20,24 +20,15 @@
              env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 
-  #scene {
-    display: block;
-    width: 100%; height: 100%;
-    touch-action: none;
-  }
+  #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 
   #caption {
-    position: fixed;
-    left: 0; right: 0;
+    position: fixed; left: 0; right: 0;
     bottom: calc(24px + env(safe-area-inset-bottom));
     text-align: center;
     font-family: "Georgia", "Times New Roman", serif;
-    font-size: 13px;
-    line-height: 1.6;
-    letter-spacing: 0.04em;
-    color: #ffd6e0;
-    opacity: 0;
-    pointer-events: none;
+    font-size: 13px; line-height: 1.6; letter-spacing: 0.04em;
+    color: #ffd6e0; opacity: 0; pointer-events: none;
     transition: opacity 1.6s ease 0.4s;
     text-shadow: 0 0 12px rgba(255, 120, 160, 0.35);
   }
@@ -64,11 +55,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+// ==================== БАЗА ====================
 const canvas = document.getElementById('scene');
-
-const renderer = new THREE.WebGLRenderer({
-  canvas, antialias: true, powerPreference: 'high-performance', alpha: false
-});
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 1);
@@ -76,59 +65,193 @@ renderer.setClearColor(0x000000, 1);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 0.6, 4.2);
-camera.lookAt(0, 0.4, 0);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.4, 5.2);
+camera.lookAt(0, 0.6, 0);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.enablePan = false;
-controls.minDistance = 1.6;
-controls.maxDistance = 7.5;
-controls.minPolarAngle = Math.PI * 0.15;
-controls.maxPolarAngle = Math.PI * 0.75;
-controls.target.set(0, 0.4, 0);
+controls.minDistance = 1.8;
+controls.maxDistance = 8.5;
+controls.minPolarAngle = Math.PI * 0.18;
+controls.maxPolarAngle = Math.PI * 0.80;
+controls.target.set(0, 0.6, 0);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const keyLight = new THREE.PointLight(0xff5a8a, 3, 20); keyLight.position.set(2, 3, 3); scene.add(keyLight);
-const fillLight = new THREE.PointLight(0x8a5aff, 2, 20); fillLight.position.set(-3, 1, -2); scene.add(fillLight);
+// свет (пока для формы)
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const key = new THREE.PointLight(0xff6a95, 4, 25); key.position.set(3, 4, 4); scene.add(key);
+const rim = new THREE.PointLight(0x7a5aff, 3, 25); rim.position.set(-4, 1, -3); scene.add(rim);
 
-const testGroup = new THREE.Group();
+// ==================== МАТЕРИАЛЫ (пока серые/бордовые) ====================
+const petalMat = new THREE.MeshStandardMaterial({
+  color: 0x8a1030, roughness: 0.55, metalness: 0.05,
+  emissive: 0x2a0010, emissiveIntensity: 0.6,
+  side: THREE.DoubleSide
+});
+const stemMat = new THREE.MeshStandardMaterial({
+  color: 0x2a0a12, roughness: 0.8, metalness: 0.0,
+  emissive: 0x100006, emissiveIntensity: 0.4
+});
+const leafMat = new THREE.MeshStandardMaterial({
+  color: 0x3a0d1a, roughness: 0.7, metalness: 0.0,
+  emissive: 0x140008, emissiveIntensity: 0.4,
+  side: THREE.DoubleSide
+});
 
-const torus = new THREE.Mesh(
-  new THREE.TorusKnotGeometry(0.55, 0.18, 160, 24),
-  new THREE.MeshStandardMaterial({
-    color: 0xff2e63, roughness: 0.35, metalness: 0.15,
-    emissive: 0x5a0020, emissiveIntensity: 0.8
-  })
-);
-testGroup.add(torus);
+// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
+// u: 0..1 вдоль лепестка (от основания к кончику)
+// v: -1..1 поперёк
+function petalGeometry({
+  length = 1,
+  width = 0.6,
+  curl = 0.9,      // загиб кончика к центру
+  cup = 0.35,      // «чашечка» — поперечный изгиб
+  twist = 0.4,     // закрутка вдоль оси
+  segU = 24,
+  segV = 16,
+  tipSharp = 0.55  // насколько сужается к кончику
+} = {}) {
+  const geo = new THREE.BufferGeometry();
+  const pos = [];
+  const idx = [];
 
-const halo = new THREE.Mesh(
-  new THREE.TorusKnotGeometry(0.62, 0.26, 160, 24),
-  new THREE.MeshBasicMaterial({
-    color: 0xff2e63, transparent: true, opacity: 0.12,
-    blending: THREE.AdditiveBlending, depthWrite: false
-  })
-);
-testGroup.add(halo);
+  for (let iu = 0; iu <= segU; iu++) {
+    const u = iu / segU;
+    // ширина: максимум в середине, сужение к основанию и кончику
+    const baseTaper = Math.sin(Math.PI * Math.pow(u, 0.85));
+    const tipTaper = Math.pow(1 - u, tipSharp);
+    const w = width * (0.55 + 0.45 * baseTaper) * (0.25 + 0.75 * tipTaper);
 
-testGroup.position.set(0, 0.4, 0);
-scene.add(testGroup);
+    for (let iv = 0; iv <= segV; iv++) {
+      const v = (iv / segV) * 2 - 1; // -1..1
 
+      // локальные координаты лепестка
+      const x = v * w;
+      // продольная ось + загиб
+      const y = u * length;
+      // изгиб к центру (по u) и «чашечка» (по v)
+      const zCurl = -curl * Math.pow(u, 2.2) * length * 0.55;
+      const zCup  =  cup  * (v * v) * w * 0.9;
+
+      // закрутка вокруг продольной оси
+      const ang = twist * u;
+      const cs = Math.cos(ang), sn = Math.sin(ang);
+      const xr = x * cs - zCup * sn;
+      const zr = x * sn + zCup * cs;
+
+      pos.push(xr, y, zCurl + zr);
+    }
+  }
+
+  for (let iu = 0; iu < segU; iu++) {
+    for (let iv = 0; iv < segV; iv++) {
+      const a = iu * (segV + 1) + iv;
+      const b = a + 1;
+      const c = a + (segV + 1);
+      const d = c + 1;
+      idx.push(a, c, b,  b, c, d);
+    }
+  }
+
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ==================== БУТОН ====================
+const rose = new THREE.Group();
+
+const NUM_PETALS = 18;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ~137.5°
+
+for (let i = 0; i < NUM_PETALS; i++) {
+  const t = i / (NUM_PETALS - 1); // 0 = внутренний, 1 = внешний
+
+  const geo = petalGeometry({
+    length: 0.55 + 0.55 * t,
+    width:  0.28 + 0.38 * t,
+    curl:   1.15 - 0.55 * t,
+    cup:    0.42 - 0.18 * t,
+    twist:  0.55 - 0.25 * t,
+    tipSharp: 0.75 - 0.25 * t
+  });
+
+  const petal = new THREE.Mesh(geo, petalMat);
+
+  // позиция по спирали: угол — золотой, наклон — от почти закрытого к раскрытому
+  const angle = i * GOLDEN;
+  const tilt  = 0.12 + 0.95 * t;        // наклон наружу
+  const radius = 0.04 + 0.10 * (1 - t); // внутренние чуть выше/ближе к оси
+
+  petal.position.set(
+    Math.cos(angle) * radius,
+    0.18 + 0.10 * (1 - t),
+    Math.sin(angle) * radius
+  );
+
+  // поворот: сначала вокруг Y по спирали, потом наклон наружу вокруг локальной X
+  petal.rotation.y = -angle + Math.PI / 2;
+  petal.rotation.x = tilt;
+
+  rose.add(petal);
+}
+
+// ==================== СТЕБЕЛЬ ====================
+const stemCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0, 0.15, 0),
+  new THREE.Vector3(0.06, -0.35, 0.04),
+  new THREE.Vector3(-0.05, -0.95, -0.03),
+  new THREE.Vector3(0.04, -1.55, 0.02)
+]);
+
+const stemGeo = new THREE.TubeGeometry(stemCurve, 40, 0.032, 10, false);
+const stem = new THREE.Mesh(stemGeo, stemMat);
+rose.add(stem);
+
+// ==================== ЛИСТЬЯ ====================
+function makeLeaf(scale = 1) {
+  const g = petalGeometry({
+    length: 0.55 * scale,
+    width: 0.24 * scale,
+    curl: 0.15,
+    cup: 0.55,
+    twist: 0.0,
+    segU: 18,
+    segV: 12,
+    tipSharp: 0.85
+  });
+  return new THREE.Mesh(g, leafMat);
+}
+
+const leaf1 = makeLeaf(1.0);
+leaf1.position.set(0.03, -0.55, 0.02);
+leaf1.rotation.set(-0.35, 0.6, -0.9);
+rose.add(leaf1);
+
+const leaf2 = makeLeaf(0.85);
+leaf2.position.set(-0.02, -0.95, -0.02);
+leaf2.rotation.set(0.30, -0.7, 1.0);
+rose.add(leaf2);
+
+// ==================== СБОРКА ====================
+rose.position.set(0, 0.7, 0);
+scene.add(rose);
+
+// ==================== ЦИКЛ ====================
 const clock = new THREE.Clock();
-
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
-  testGroup.rotation.y += dt * 0.25;
-  testGroup.rotation.x += dt * 0.08;
+  rose.rotation.y += dt * 0.18; // медленное вращение
   controls.update();
   renderer.render(scene, camera);
 }
 animate();
 
+// ==================== РЕСАЙЗ / ПАУЗА ====================
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
