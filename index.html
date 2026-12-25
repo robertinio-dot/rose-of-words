@@ -69,9 +69,9 @@ renderer.setClearColor(0x000000, 1);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.FogExp2(0x000000, 0.028);
+scene.fog = new THREE.FogExp2(0x000000, 0.026);
 
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 300);
 camera.position.set(0, 1.5, 5.2);
 camera.lookAt(0, 0.65, 0);
 
@@ -85,42 +85,58 @@ controls.minPolarAngle = Math.PI * 0.16;
 controls.maxPolarAngle = Math.PI * 0.84;
 controls.target.set(0, 0.65, 0);
 
-// ==================== ТЕКСТУРА СЛОВА ====================
-function makeWordTexture() {
-  const W = 512, H = 128;
+// ==================== АТЛАС СЛОВ ====================
+// Несколько надписей на одном canvas: вертикально, 5 полос.
+const PHRASES = [
+  'Я люблю тебя',
+  'Котёнок мой',
+  'Любимая моя',
+  'Красотка моя',
+  'Крутость моя'
+];
+
+function makeWordAtlas() {
+  const W = 512;
+  const CELL_H = 128;
+  const H = CELL_H * PHRASES.length;
+
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, W, H);
 
-  const text = 'Я люблю тебя';
-  let fontSize = 68;
-  ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
-  let w = ctx.measureText(text).width;
-  if (w > W - 30) {
-    fontSize = Math.floor(fontSize * (W - 30) / w);
-    ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
-  }
-
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  ctx.shadowColor = 'rgba(255, 70, 150, 1)';
-  ctx.shadowBlur = 22;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, W / 2, H / 2 + 2);
+  for (let i = 0; i < PHRASES.length; i++) {
+    const text = PHRASES[i];
+    let fontSize = 68;
+    ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+    let w = ctx.measureText(text).width;
+    if (w > W - 28) {
+      fontSize = Math.floor(fontSize * (W - 28) / w);
+      ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+    }
 
-  ctx.shadowBlur = 8;
-  ctx.fillText(text, W / 2, H / 2 + 2);
+    const cy = i * CELL_H + CELL_H / 2;
+
+    ctx.shadowColor = 'rgba(255, 70, 150, 1)';
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, W / 2, cy + 2);
+
+    ctx.shadowBlur = 8;
+    ctx.fillText(text, W / 2, cy + 2);
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  return { tex, aspect: W / H };
+  return { tex, aspect: W / CELL_H, count: PHRASES.length };
 }
 
-const { tex: wordTex, aspect: wordAspect } = makeWordTexture();
+const { tex: wordTex, aspect: wordAspect, count: WORD_COUNT } = makeWordAtlas();
 
 // ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
 function petalSurface({
@@ -163,12 +179,11 @@ function petalSurface({
 // ==================== ЯКОРЯ ====================
 const anchors = [];
 
-// Компактный классический бутон: 22 лепестка, прижаты к центру, внешние отогнуты
 const NUM_PETALS = 22;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 for (let i = 0; i < NUM_PETALS; i++) {
-  const t = i / (NUM_PETALS - 1); // 0 внутренний → 1 внешний
+  const t = i / (NUM_PETALS - 1);
 
   const surf = petalSurface({
     length: 0.52 + 0.50 * t,
@@ -180,8 +195,8 @@ for (let i = 0; i < NUM_PETALS; i++) {
   });
 
   const angle  = i * GOLDEN;
-  const tilt   = 0.04 + 1.10 * t;              // внутренние почти вертикально, внешние отогнуты
-  const radius = 0.03 + 0.12 * (1 - t);        // компактная вложенность
+  const tilt   = 0.04 + 1.10 * t;
+  const radius = 0.03 + 0.12 * (1 - t);
   const basePos = new THREE.Vector3(
     Math.cos(angle) * radius,
     0.14 + 0.10 * (1 - t),
@@ -191,9 +206,9 @@ for (let i = 0; i < NUM_PETALS; i++) {
     new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
   );
 
-  // плотность: достаточно, чтобы слова покрывали лепесток, но не сливались
-  const densityU = 20 + Math.round(10 * t);
-  const densityV = 13 + Math.round(6 * t);
+  // слова крупнее -> плотность чуть ниже, чтобы не сливались
+  const densityU = 16 + Math.round(8 * t);
+  const densityV = 11 + Math.round(5 * t);
 
   for (let iu = 0; iu <= densityU; iu++) {
     const u = 0.05 + 0.92 * (iu / densityU);
@@ -244,7 +259,7 @@ const stemCurve = new THREE.CatmullRomCurve3([
 ]);
 
 const STEM_RADIUS = 0.034;
-const stemSegments = 60;
+const stemSegments = 54;
 const stemAround = 10;
 const stemFrames = stemCurve.computeFrenetFrames(stemSegments, false);
 
@@ -262,15 +277,13 @@ for (let i = 0; i <= stemSegments; i++) {
       .addScaledVector(Bf, Math.sin(a))
       .normalize();
     const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
-
-    // ВАЖНО: для стебля ориентацию слова делаем вдоль стебля (по касательной),
-    // а не по нормали — тогда стебель выглядит как аккуратная вертикальная линия.
+    // вдоль стебля — чтобы он выглядел как аккуратная линия
     anchors.push({ pos, nrm: tangent.clone(), part: 'stem', layerT: 0 });
   }
 }
 
 // --- листья ---
-function addLeafAnchors({ scale = 1, position, euler, densityU = 18, densityV = 12 }) {
+function addLeafAnchors({ scale = 1, position, euler, densityU = 16, densityV = 11 }) {
   const surf = petalSurface({
     length: 0.60 * scale, width: 0.28 * scale,
     curl: 0.15, cup: 0.55, twist: 0.0, tipSharp: 0.85
@@ -329,6 +342,7 @@ const phaseAttr = new Float32Array(WORDS);
 const partAttr  = new Float32Array(WORDS);
 const layerAttr = new Float32Array(WORDS);
 const revealAttr = new Float32Array(WORDS);
+const wordIdxAttr = new Float32Array(WORDS);
 
 for (let i = 0; i < WORDS; i++) {
   const a = finalAnchors[i];
@@ -336,17 +350,20 @@ for (let i = 0; i < WORDS; i++) {
   partAttr[i]  = a.part === 'petal' ? 0 : (a.part === 'stem' ? 1 : (a.part === 'leaf' ? 2 : 3));
   layerAttr[i] = a.layerT ?? 0;
   revealAttr[i] = THREE.MathUtils.clamp((a.pos.y + 1.7) / 3.0, 0, 1);
+  wordIdxAttr[i] = Math.floor(Math.random() * WORD_COUNT);
 }
 
-wordGeo.setAttribute('aPhase',  new THREE.InstancedBufferAttribute(phaseAttr, 1));
-wordGeo.setAttribute('aPart',   new THREE.InstancedBufferAttribute(partAttr, 1));
-wordGeo.setAttribute('aLayer',  new THREE.InstancedBufferAttribute(layerAttr, 1));
-wordGeo.setAttribute('aReveal', new THREE.InstancedBufferAttribute(revealAttr, 1));
+wordGeo.setAttribute('aPhase',   new THREE.InstancedBufferAttribute(phaseAttr, 1));
+wordGeo.setAttribute('aPart',    new THREE.InstancedBufferAttribute(partAttr, 1));
+wordGeo.setAttribute('aLayer',   new THREE.InstancedBufferAttribute(layerAttr, 1));
+wordGeo.setAttribute('aReveal',  new THREE.InstancedBufferAttribute(revealAttr, 1));
+wordGeo.setAttribute('aWordIdx', new THREE.InstancedBufferAttribute(wordIdxAttr, 1));
 
 const uniforms = {
-  uTime:   { value: 0 },
-  uReveal: { value: 0 },
-  uTex:    { value: wordTex },
+  uTime:      { value: 0 },
+  uReveal:    { value: 0 },
+  uTex:       { value: wordTex },
+  uWordCount: { value: WORD_COUNT },
 };
 
 const wordMat = new THREE.ShaderMaterial({
@@ -360,6 +377,7 @@ const wordMat = new THREE.ShaderMaterial({
     attribute float aPart;
     attribute float aLayer;
     attribute float aReveal;
+    attribute float aWordIdx;
 
     uniform float uTime;
     uniform float uReveal;
@@ -369,6 +387,7 @@ const wordMat = new THREE.ShaderMaterial({
     varying float vPart;
     varying float vLayer;
     varying float vReveal;
+    varying float vWordIdx;
 
     void main() {
       vUv = uv;
@@ -376,6 +395,7 @@ const wordMat = new THREE.ShaderMaterial({
       vPart = aPart;
       vLayer = aLayer;
       vReveal = aReveal;
+      vWordIdx = aWordIdx;
 
       float local = clamp((uReveal * 1.15 - aReveal) * 2.4, 0.0, 1.0);
       vec3 pos = position;
@@ -393,12 +413,14 @@ const wordMat = new THREE.ShaderMaterial({
     uniform sampler2D uTex;
     uniform float uTime;
     uniform float uReveal;
+    uniform float uWordCount;
 
     varying vec2 vUv;
     varying float vPhase;
     varying float vPart;
     varying float vLayer;
     varying float vReveal;
+    varying float vWordIdx;
 
     vec3 hsv2rgb(vec3 c) {
       vec4 K = vec4(1.0, 2.0/3.0, 1.0/3.0, 3.0);
@@ -407,7 +429,11 @@ const wordMat = new THREE.ShaderMaterial({
     }
 
     void main() {
-      vec4 tex = texture2D(uTex, vUv);
+      // выбираем полосу из атласа (вертикальный атлас)
+      float vAtlas = (vUv.y + (uWordCount - 1.0 - vWordIdx)) / uWordCount;
+      vec2 uvAtlas = vec2(vUv.x, vAtlas);
+
+      vec4 tex = texture2D(uTex, uvAtlas);
       float alpha = tex.a;
       if (alpha < 0.05) discard;
 
@@ -419,7 +445,6 @@ const wordMat = new THREE.ShaderMaterial({
         hue = mix(0.97, 0.80, vLayer);
         hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
         sat = 0.88;
-        // контраст: внутренние ярче, внешние темнее — чтобы лепестки читались
         val = mix(0.80, 0.42, vLayer);
       } else if (vPart < 1.5) {
         hue = 0.96; sat = 0.75; val = 0.26;
@@ -455,7 +480,7 @@ instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 instanced.frustumCulled = false;
 
 // ---- расстановка ----
-const BASE_WORD_HEIGHT = 0.030; // крупнее, чтобы читались вблизи
+const BASE_WORD_HEIGHT = 0.044; // КРУПНЕЕ
 const wordW = BASE_WORD_HEIGHT * wordAspect * 1.12;
 const wordH = BASE_WORD_HEIGHT;
 
@@ -493,6 +518,87 @@ rose.add(instanced);
 rose.rotation.z = 0.08;
 rose.position.set(0, 0.7, 0);
 scene.add(rose);
+
+// ==================== СЕВЕРНОЕ СИЯНИЕ ====================
+// Большая сфера/плоскость далеко позади розы. Шейдер рисует вертикальные волны.
+function makeAurora() {
+  // Большая сфера радиусом 90 — оборачивает сцену, но видна только позади розы
+  const geo = new THREE.SphereGeometry(90, 32, 24);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime:           { value: 0 },
+      uRoseCenterView: { value: new THREE.Vector3() },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    vertexShader: /* glsl */`
+      varying vec3 vDir;
+      varying float vViewZ;
+      void main() {
+        vDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewZ = mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform vec3 uRoseCenterView;
+      varying vec3 vDir;
+      varying float vViewZ;
+
+      // простое 2D-шумовое поле (синусоидальная смесь)
+      float wave(vec2 p, float t) {
+        float v = 0.0;
+        v += sin(p.x * 1.4 + t * 0.6);
+        v += 0.6 * sin(p.x * 2.3 - t * 0.4 + p.y * 1.2);
+        v += 0.4 * sin(p.x * 0.8 + t * 0.3 + p.y * 0.7);
+        return v * 0.5 + 0.5;
+      }
+
+      void main() {
+        // отсекаем всё, что ближе розы (защита)
+        if (vViewZ > uRoseCenterView.z - 1.0) discard;
+
+        // направление: используем x,y углов
+        vec3 d = normalize(vDir);
+
+        // нижняя половина неба — сияние, верхняя — почти нет
+        float up = smoothstep(-0.15, 0.55, d.y);
+
+        // две полосы сияния: зелёно-бирюзовая и фиолетовая
+        float bandA = sin(d.x * 3.0 + d.z * 2.0 + uTime * 0.35);
+        float bandB = sin(d.x * 2.1 - d.z * 3.4 - uTime * 0.25);
+        float curtain = 0.5 + 0.5 * (bandA * 0.6 + bandB * 0.4);
+
+        // вертикальные «штрихи» — сияние вытянуто вверх
+        float streaks = 0.6 + 0.4 * wave(vec2(d.x * 6.0 + d.z * 2.0, d.y * 0.8), uTime * 0.6);
+
+        // цвет: бирюза → зелёный → фиолетовый
+        vec3 teal    = vec3(0.10, 0.75, 0.55);
+        vec3 green   = vec3(0.20, 0.95, 0.45);
+        vec3 violet  = vec3(0.55, 0.30, 0.95);
+
+        float mixAB = smoothstep(0.35, 0.75, curtain);
+        vec3 col = mix(teal, green, mixAB * 0.7);
+        col = mix(col, violet, smoothstep(0.7, 1.0, curtain) * 0.5);
+
+        float a = up * curtain * streaks;
+        a *= 0.55; // общая интенсивность
+
+        gl_FragColor = vec4(col * a * 1.5, a);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  return { mesh, mat };
+}
+
+const { mesh: aurora, mat: auroraMat } = makeAurora();
+scene.add(aurora);
 
 // ==================== ЗВЁЗДНОЕ НЕБО (только позади розы) ====================
 function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
@@ -607,7 +713,7 @@ if (ENABLE_BLOOM) {
 
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.95,   // ослаблено, чтобы слова не сливались в пятно
+    0.95,
     0.80,
     0.10
   );
@@ -633,6 +739,7 @@ function animate() {
   uniforms.uTime.value = t;
 
   starMat.uniforms.uTime.value = t;
+  auroraMat.uniforms.uTime.value = t;
 
   starfield.rotation.y = t * 0.01;
   starfield.rotation.x = 0.1 * Math.sin(t * 0.05);
@@ -642,9 +749,11 @@ function animate() {
 
   controls.update();
 
+  // обновляем позицию центра розы в view-space для отсечения фона
   rose.getWorldPosition(roseCenterWorld);
   roseCenterView.copy(roseCenterWorld).applyMatrix4(camera.matrixWorldInverse);
   starMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
+  auroraMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
 
   if (composer) composer.render();
   else renderer.render(scene, camera);
