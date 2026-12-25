@@ -86,7 +86,6 @@ controls.maxPolarAngle = Math.PI * 0.84;
 controls.target.set(0, 0.65, 0);
 
 // ==================== АТЛАС СЛОВ ====================
-// Несколько надписей на одном canvas: вертикально, 5 полос.
 const PHRASES = [
   'Я люблю тебя',
   'Котёнок мой',
@@ -206,7 +205,6 @@ for (let i = 0; i < NUM_PETALS; i++) {
     new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
   );
 
-  // слова крупнее -> плотность чуть ниже, чтобы не сливались
   const densityU = 16 + Math.round(8 * t);
   const densityV = 11 + Math.round(5 * t);
 
@@ -277,7 +275,6 @@ for (let i = 0; i <= stemSegments; i++) {
       .addScaledVector(Bf, Math.sin(a))
       .normalize();
     const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
-    // вдоль стебля — чтобы он выглядел как аккуратная линия
     anchors.push({ pos, nrm: tangent.clone(), part: 'stem', layerT: 0 });
   }
 }
@@ -429,7 +426,6 @@ const wordMat = new THREE.ShaderMaterial({
     }
 
     void main() {
-      // выбираем полосу из атласа (вертикальный атлас)
       float vAtlas = (vUv.y + (uWordCount - 1.0 - vWordIdx)) / uWordCount;
       vec2 uvAtlas = vec2(vUv.x, vAtlas);
 
@@ -442,35 +438,38 @@ const wordMat = new THREE.ShaderMaterial({
 
       float hue, sat, val;
       if (vPart < 0.5) {
+        // лепестки: центр не пересвечен — яркость умеренная
         hue = mix(0.97, 0.80, vLayer);
         hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
         sat = 0.88;
-        val = mix(0.80, 0.42, vLayer);
+        // было 0.80 → 0.58 (внутренние), чтобы центр не горел
+        val = mix(0.58, 0.40, vLayer);
       } else if (vPart < 1.5) {
-        hue = 0.96; sat = 0.75; val = 0.26;
+        hue = 0.96; sat = 0.75; val = 0.24;
       } else if (vPart < 2.5) {
-        hue = 0.90; sat = 0.62; val = 0.28;
+        hue = 0.90; sat = 0.62; val = 0.26;
       } else {
-        hue = 0.94; sat = 0.68; val = 0.20;
+        hue = 0.94; sat = 0.68; val = 0.18;
       }
 
       hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
 
       float flicker = 0.80 + 0.20 * sin(uTime * 2.0 + vPhase * 5.0);
       float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
-      float bright = (val * flicker + spark * 0.50) * local;
+      float bright = (val * flicker + spark * 0.35) * local;
 
-      float corePulse = 1.0 + 0.12 * sin(uTime * 1.4) * (1.0 - vLayer) * (vPart < 0.5 ? 1.0 : 0.0);
+      // пульс убран — центр больше не «вспыхивает»
       float afterglow = smoothstep(0.85, 1.0, uReveal) * (1.0 - smoothstep(1.0, 1.2, uReveal));
-      bright *= (1.0 + afterglow * 0.7) * corePulse;
+      bright *= (1.0 + afterglow * 0.45);
 
       vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
       vec3 col = base * tex.rgb;
 
+      // мягче ореол и ниже общая альфа, чтобы additive-слои не складывались в белое пятно
       float glow = smoothstep(0.0, 0.6, alpha);
-      col *= (0.78 + 0.5 * glow);
+      col *= (0.70 + 0.35 * glow);
 
-      gl_FragColor = vec4(col, alpha * local * 0.95);
+      gl_FragColor = vec4(col, alpha * local * 0.82);
     }
   `
 });
@@ -480,7 +479,7 @@ instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 instanced.frustumCulled = false;
 
 // ---- расстановка ----
-const BASE_WORD_HEIGHT = 0.044; // КРУПНЕЕ
+const BASE_WORD_HEIGHT = 0.044;
 const wordW = BASE_WORD_HEIGHT * wordAspect * 1.12;
 const wordH = BASE_WORD_HEIGHT;
 
@@ -520,9 +519,7 @@ rose.position.set(0, 0.7, 0);
 scene.add(rose);
 
 // ==================== СЕВЕРНОЕ СИЯНИЕ ====================
-// Большая сфера/плоскость далеко позади розы. Шейдер рисует вертикальные волны.
 function makeAurora() {
-  // Большая сфера радиусом 90 — оборачивает сцену, но видна только позади розы
   const geo = new THREE.SphereGeometry(90, 32, 24);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -549,7 +546,6 @@ function makeAurora() {
       varying vec3 vDir;
       varying float vViewZ;
 
-      // простое 2D-шумовое поле (синусоидальная смесь)
       float wave(vec2 p, float t) {
         float v = 0.0;
         v += sin(p.x * 1.4 + t * 0.6);
@@ -559,24 +555,17 @@ function makeAurora() {
       }
 
       void main() {
-        // отсекаем всё, что ближе розы (защита)
         if (vViewZ > uRoseCenterView.z - 1.0) discard;
 
-        // направление: используем x,y углов
         vec3 d = normalize(vDir);
-
-        // нижняя половина неба — сияние, верхняя — почти нет
         float up = smoothstep(-0.15, 0.55, d.y);
 
-        // две полосы сияния: зелёно-бирюзовая и фиолетовая
         float bandA = sin(d.x * 3.0 + d.z * 2.0 + uTime * 0.35);
         float bandB = sin(d.x * 2.1 - d.z * 3.4 - uTime * 0.25);
         float curtain = 0.5 + 0.5 * (bandA * 0.6 + bandB * 0.4);
 
-        // вертикальные «штрихи» — сияние вытянуто вверх
         float streaks = 0.6 + 0.4 * wave(vec2(d.x * 6.0 + d.z * 2.0, d.y * 0.8), uTime * 0.6);
 
-        // цвет: бирюза → зелёный → фиолетовый
         vec3 teal    = vec3(0.10, 0.75, 0.55);
         vec3 green   = vec3(0.20, 0.95, 0.45);
         vec3 violet  = vec3(0.55, 0.30, 0.95);
@@ -586,7 +575,7 @@ function makeAurora() {
         col = mix(col, violet, smoothstep(0.7, 1.0, curtain) * 0.5);
 
         float a = up * curtain * streaks;
-        a *= 0.55; // общая интенсивность
+        a *= 0.55;
 
         gl_FragColor = vec4(col * a * 1.5, a);
       }
@@ -600,7 +589,7 @@ function makeAurora() {
 const { mesh: aurora, mat: auroraMat } = makeAurora();
 scene.add(aurora);
 
-// ==================== ЗВЁЗДНОЕ НЕБО (только позади розы) ====================
+// ==================== ЗВЁЗДНОЕ НЕБО ====================
 function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(count * 3);
@@ -697,7 +686,7 @@ function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
 const { points: starfield, mat: starMat } = makeStarfield(2200, 26, 70);
 scene.add(starfield);
 
-// ==================== BLOOM ====================
+// ==================== BLOOM (ослаблен) ====================
 let composer = null;
 let bloomPass = null;
 
@@ -713,9 +702,9 @@ if (ENABLE_BLOOM) {
 
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.95,
-    0.80,
-    0.10
+    0.55,   // было 0.95 — сильно ослаблено
+    0.75,
+    0.35    // threshold выше — bloom берёт только самые яркие места
   );
   composer.addPass(bloomPass);
 }
@@ -749,7 +738,6 @@ function animate() {
 
   controls.update();
 
-  // обновляем позицию центра розы в view-space для отсечения фона
   rose.getWorldPosition(roseCenterWorld);
   roseCenterView.copy(roseCenterWorld).applyMatrix4(camera.matrixWorldInverse);
   starMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
