@@ -163,41 +163,42 @@ function petalSurface({
 // ==================== ЯКОРЯ ====================
 const anchors = [];
 
-// ПЫШНЕЕ: 28 лепестков, больше размеры и сильнее раскрытие
-const NUM_PETALS = 28;
+// Компактный классический бутон: 22 лепестка, прижаты к центру, внешние отогнуты
+const NUM_PETALS = 22;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 for (let i = 0; i < NUM_PETALS; i++) {
   const t = i / (NUM_PETALS - 1); // 0 внутренний → 1 внешний
 
   const surf = petalSurface({
-    length: 0.60 + 0.62 * t,
-    width:  0.28 + 0.52 * t,
-    curl:   1.35 - 0.80 * t,
-    cup:    0.50 - 0.24 * t,
-    twist:  0.70 - 0.40 * t,
+    length: 0.52 + 0.50 * t,
+    width:  0.24 + 0.40 * t,
+    curl:   1.40 - 0.85 * t,
+    cup:    0.50 - 0.25 * t,
+    twist:  0.75 - 0.45 * t,
     tipSharp: 0.85 - 0.35 * t
   });
 
   const angle  = i * GOLDEN;
-  const tilt   = 0.05 + 1.22 * t;               // сильнее отгибаем внешние
-  const radius = 0.03 + 0.16 * (1 - t);         // шире вложенность
+  const tilt   = 0.04 + 1.10 * t;              // внутренние почти вертикально, внешние отогнуты
+  const radius = 0.03 + 0.12 * (1 - t);        // компактная вложенность
   const basePos = new THREE.Vector3(
     Math.cos(angle) * radius,
-    0.14 + 0.12 * (1 - t),
+    0.14 + 0.10 * (1 - t),
     Math.sin(angle) * radius
   );
   const q = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
   );
 
-  const densityU = 24 + Math.round(12 * t);
-  const densityV = 16 + Math.round(7 * t);
+  // плотность: достаточно, чтобы слова покрывали лепесток, но не сливались
+  const densityU = 20 + Math.round(10 * t);
+  const densityV = 13 + Math.round(6 * t);
 
   for (let iu = 0; iu <= densityU; iu++) {
-    const u = 0.04 + 0.94 * (iu / densityU);
+    const u = 0.05 + 0.92 * (iu / densityU);
     for (let iv = 0; iv <= densityV; iv++) {
-      const v = -0.96 + 1.92 * (iv / densityV);
+      const v = -0.94 + 1.88 * (iv / densityV);
 
       const p = surf.P(u, v);
       const n = surf.N(u, v);
@@ -214,17 +215,17 @@ for (let i = 0; i < NUM_PETALS; i++) {
 for (let k = 0; k < 6; k++) {
   const ang = k * (Math.PI * 2 / 6) + 0.3;
   const surf = petalSurface({
-    length: 0.32, width: 0.11,
+    length: 0.30, width: 0.10,
     curl: 0.55, cup: 0.35, twist: 0.25, tipSharp: 0.95
   });
-  const basePos = new THREE.Vector3(Math.cos(ang) * 0.12, 0.04, Math.sin(ang) * 0.12);
+  const basePos = new THREE.Vector3(Math.cos(ang) * 0.11, 0.04, Math.sin(ang) * 0.11);
   const q = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.95, -ang + Math.PI / 2, 0, 'YXZ')
   );
-  for (let iu = 0; iu <= 10; iu++) {
-    const u = 0.06 + 0.88 * (iu / 10);
-    for (let iv = 0; iv <= 6; iv++) {
-      const v = -0.9 + 1.8 * (iv / 6);
+  for (let iu = 0; iu <= 9; iu++) {
+    const u = 0.06 + 0.88 * (iu / 9);
+    for (let iv = 0; iv <= 5; iv++) {
+      const v = -0.9 + 1.8 * (iv / 5);
       const p = surf.P(u, v);
       const n = surf.N(u, v);
       p.applyQuaternion(q).add(basePos);
@@ -243,8 +244,8 @@ const stemCurve = new THREE.CatmullRomCurve3([
 ]);
 
 const STEM_RADIUS = 0.034;
-const stemSegments = 54;
-const stemAround = 11;
+const stemSegments = 60;
+const stemAround = 10;
 const stemFrames = stemCurve.computeFrenetFrames(stemSegments, false);
 
 for (let i = 0; i <= stemSegments; i++) {
@@ -252,6 +253,7 @@ for (let i = 0; i <= stemSegments; i++) {
   const center = stemCurve.getPointAt(u);
   const Nf = stemFrames.normals[i];
   const Bf = stemFrames.binormals[i];
+  const tangent = stemCurve.getTangentAt(u).normalize();
 
   for (let j = 0; j < stemAround; j++) {
     const a = (j / stemAround) * Math.PI * 2;
@@ -260,14 +262,17 @@ for (let i = 0; i <= stemSegments; i++) {
       .addScaledVector(Bf, Math.sin(a))
       .normalize();
     const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
-    anchors.push({ pos, nrm: dir.clone(), part: 'stem', layerT: 0 });
+
+    // ВАЖНО: для стебля ориентацию слова делаем вдоль стебля (по касательной),
+    // а не по нормали — тогда стебель выглядит как аккуратная вертикальная линия.
+    anchors.push({ pos, nrm: tangent.clone(), part: 'stem', layerT: 0 });
   }
 }
 
 // --- листья ---
-function addLeafAnchors({ scale = 1, position, euler, densityU = 20, densityV = 13 }) {
+function addLeafAnchors({ scale = 1, position, euler, densityU = 18, densityV = 12 }) {
   const surf = petalSurface({
-    length: 0.58 * scale, width: 0.26 * scale,
+    length: 0.60 * scale, width: 0.28 * scale,
     curl: 0.15, cup: 0.55, twist: 0.0, tipSharp: 0.85
   });
   const q = new THREE.Quaternion().setFromEuler(euler);
@@ -286,12 +291,12 @@ function addLeafAnchors({ scale = 1, position, euler, densityU = 20, densityV = 
 }
 
 addLeafAnchors({
-  scale: 1.0,
+  scale: 1.05,
   position: new THREE.Vector3(0.05, -0.58, 0.04),
   euler: new THREE.Euler(-0.35, 0.6, -0.9, 'XYZ')
 });
 addLeafAnchors({
-  scale: 0.88,
+  scale: 0.90,
   position: new THREE.Vector3(-0.04, -1.0, -0.04),
   euler: new THREE.Euler(0.30, -0.7, 1.0, 'XYZ')
 });
@@ -300,9 +305,9 @@ addLeafAnchors({
 const HARD_CAP = (() => {
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
-  if (cores >= 8 && mem >= 4) return 18000;
-  if (cores >= 4 && mem >= 4) return 13000;
-  return 8000;
+  if (cores >= 8 && mem >= 4) return 14000;
+  if (cores >= 4 && mem >= 4) return 10000;
+  return 6500;
 })();
 
 let finalAnchors = anchors;
@@ -413,32 +418,32 @@ const wordMat = new THREE.ShaderMaterial({
       if (vPart < 0.5) {
         hue = mix(0.97, 0.80, vLayer);
         hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
-        sat = 0.90;
-        val = mix(0.80, 0.48, vLayer);
+        sat = 0.88;
+        // контраст: внутренние ярче, внешние темнее — чтобы лепестки читались
+        val = mix(0.80, 0.42, vLayer);
       } else if (vPart < 1.5) {
-        hue = 0.96; sat = 0.70; val = 0.22;
+        hue = 0.96; sat = 0.75; val = 0.26;
       } else if (vPart < 2.5) {
-        hue = 0.90; sat = 0.60; val = 0.26;
+        hue = 0.90; sat = 0.62; val = 0.28;
       } else {
-        hue = 0.94; sat = 0.65; val = 0.20;
+        hue = 0.94; sat = 0.68; val = 0.20;
       }
 
       hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
 
       float flicker = 0.80 + 0.20 * sin(uTime * 2.0 + vPhase * 5.0);
       float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
-      float bright = (val * flicker + spark * 0.55) * local;
+      float bright = (val * flicker + spark * 0.50) * local;
 
-      float corePulse = 1.0 + 0.15 * sin(uTime * 1.4) * (1.0 - vLayer) * (vPart < 0.5 ? 1.0 : 0.0);
-
+      float corePulse = 1.0 + 0.12 * sin(uTime * 1.4) * (1.0 - vLayer) * (vPart < 0.5 ? 1.0 : 0.0);
       float afterglow = smoothstep(0.85, 1.0, uReveal) * (1.0 - smoothstep(1.0, 1.2, uReveal));
-      bright *= (1.0 + afterglow * 0.8) * corePulse;
+      bright *= (1.0 + afterglow * 0.7) * corePulse;
 
       vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
       vec3 col = base * tex.rgb;
 
       float glow = smoothstep(0.0, 0.6, alpha);
-      col *= (0.80 + 0.55 * glow);
+      col *= (0.78 + 0.5 * glow);
 
       gl_FragColor = vec4(col, alpha * local * 0.95);
     }
@@ -450,8 +455,8 @@ instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 instanced.frustumCulled = false;
 
 // ---- расстановка ----
-const BASE_WORD_HEIGHT = 0.024;
-const wordW = BASE_WORD_HEIGHT * wordAspect * 1.15;
+const BASE_WORD_HEIGHT = 0.030; // крупнее, чтобы читались вблизи
+const wordW = BASE_WORD_HEIGHT * wordAspect * 1.12;
 const wordH = BASE_WORD_HEIGHT;
 
 const dummy = new THREE.Object3D();
@@ -532,7 +537,7 @@ function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
     uniforms: {
       uTime:           { value: 0 },
       uPixel:          { value: renderer.getPixelRatio() },
-      uRoseCenterView: { value: new THREE.Vector3() }, // позиция центра розы в view-space
+      uRoseCenterView: { value: new THREE.Vector3() },
     },
     transparent: true,
     depthWrite: false,
@@ -551,7 +556,7 @@ function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
         vTwinkle = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase * 3.0);
 
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewZ = mv.z; // отрицательное значение, дальше = более отрицательное
+        vViewZ = mv.z;
         gl_Position = projectionMatrix * mv;
 
         gl_PointSize = aSize * uPixel * (220.0 / -mv.z);
@@ -564,8 +569,6 @@ function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
       uniform vec3 uRoseCenterView;
 
       void main() {
-        // отсекаем звёзды, которые ближе к камере, чем центр розы
-        // (viewZ отрицательный; «ближе» = больше по значению)
         if (vViewZ > uRoseCenterView.z - 0.5) discard;
 
         vec2 c = gl_PointCoord - 0.5;
@@ -604,8 +607,8 @@ if (ENABLE_BLOOM) {
 
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    1.15,
-    0.85,
+    0.95,   // ослаблено, чтобы слова не сливались в пятно
+    0.80,
     0.10
   );
   composer.addPass(bloomPass);
@@ -616,7 +619,6 @@ console.log('Bloom enabled:', ENABLE_BLOOM);
 const clock = new THREE.Clock();
 let revealStart = null;
 
-// временные векторы для вычисления позиции центра розы во view-space
 const roseCenterWorld = new THREE.Vector3();
 const roseCenterView  = new THREE.Vector3();
 
@@ -632,17 +634,14 @@ function animate() {
 
   starMat.uniforms.uTime.value = t;
 
-  // параллакс звёздного неба
   starfield.rotation.y = t * 0.01;
   starfield.rotation.x = 0.1 * Math.sin(t * 0.05);
 
-  // роза
   rose.rotation.y += dt * 0.16;
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
 
   controls.update();
 
-  // обновляем позицию центра розы в view-space (для отсечения звёзд перед розой)
   rose.getWorldPosition(roseCenterWorld);
   roseCenterView.copy(roseCenterWorld).applyMatrix4(camera.matrixWorldInverse);
   starMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
