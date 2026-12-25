@@ -34,7 +34,6 @@
   }
   #caption.visible { opacity: 0.6; }
 
-  /* >>> Фраза по клику теперь внизу, над подписью */
   #toast {
     position: fixed; left: 50%;
     bottom: calc(86px + env(safe-area-inset-bottom));
@@ -62,7 +61,7 @@
   }
   .ui-btn:hover { background: rgba(60, 10, 30, 0.55); border-color: rgba(255, 190, 215, 0.55); }
   .ui-btn:active { transform: scale(0.94); }
-  #btnMute  { top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
+  #btnMusic { top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
   #btnShare { top: calc(14px + env(safe-area-inset-top)); right: calc(62px + env(safe-area-inset-right)); }
 </style>
 
@@ -83,7 +82,7 @@
   </div>
   <div id="toast"></div>
 
-  <div class="ui-btn" id="btnMute"  title="Звук">♪</div>
+  <div class="ui-btn" id="btnMusic" title="Музыка">♫</div>
   <div class="ui-btn" id="btnShare" title="Поделиться">↗</div>
 
 <script type="module">
@@ -131,13 +130,20 @@ try {
   }
 } catch (e) {}
 
-// ==================== АТЛАС СЛОВ ====================
+// ==================== АТЛАС СЛОВ (12 фраз) ====================
 const PHRASES = [
   'Я люблю тебя',
   'Котёнок мой',
   'Любимая моя',
   'Красотка моя',
-  'Крутость моя'
+  'Крутость моя',
+  'Ты — моё сердце',
+  'Еся, ты чудо',
+  'Моё солнышко',
+  'С тобой тепло',
+  'Ты моя нежность',
+  'Я рядом всегда',
+  'Моя самая-самая'
 ];
 
 function makeWordAtlas() {
@@ -826,47 +832,88 @@ if (ENABLE_BLOOM) {
 }
 console.log('Bloom enabled:', ENABLE_BLOOM);
 
-// ==================== ЗВУК (переписан: без дрона) ====================
+// ==================== ФОНОВАЯ МУЗЫКА (WebAudio, без файлов) ====================
 let audioCtx = null;
-let muted = localStorage.getItem('rose_muted') !== '0'; // по умолчанию выключен
+let musicGain = null;
+let musicNodes = [];
+let musicOn = false;
 
-function initAudio() {
+function buildMusic() {
   if (audioCtx) return;
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  } catch (e) {}
+  } catch (e) { return; }
+
+  musicGain = audioCtx.createGain();
+  musicGain.gain.value = 0;
+  musicGain.connect(audioCtx.destination);
+
+  // Мягкий эмбиент: несколько синусов + медленный LFO
+  const freqs = [110, 164.81, 220, 329.63]; // A2, E3, A3, E4 — открытая квинта
+  const gains = [0.35, 0.22, 0.18, 0.10];
+
+  freqs.forEach((f, i) => {
+    const o = audioCtx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+
+    // лёгкая расстройка для «тепла»
+    const det = audioCtx.createOscillator();
+    det.type = 'sine';
+    det.frequency.value = f * (1 + (i % 2 ? 0.002 : -0.002));
+    const detGain = audioCtx.createGain();
+    detGain.gain.value = 0.5;
+
+    const g = audioCtx.createGain();
+    g.gain.value = gains[i];
+
+    // медленный LFO на громкость
+    const lfo = audioCtx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.05 + i * 0.013;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = gains[i] * 0.35;
+    lfo.connect(lfoGain).connect(g.gain);
+
+    o.connect(g);
+    det.connect(detGain).connect(g);
+    g.connect(musicGain);
+
+    o.start();
+    det.start();
+    lfo.start();
+    musicNodes.push(o, det, lfo);
+  });
 }
 
-// мягкий короткий «вздох», без дрона и резкой атаки
-function ping(freq = 600) {
-  if (!audioCtx || muted) return;
+function setMusic(on) {
+  if (!audioCtx) buildMusic();
+  if (!audioCtx) return;
+
   if (audioCtx.state === 'suspended') audioCtx.resume();
 
+  musicOn = on;
   const now = audioCtx.currentTime;
-  const o = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
+  musicGain.gain.cancelScheduledValues(now);
+  musicGain.gain.setValueAtTime(musicGain.gain.value, now);
+  musicGain.gain.linearRampToValueAtTime(on ? 0.06 : 0.0, now + 1.2);
 
-  o.type = 'sine';
-  o.frequency.setValueAtTime(freq, now);
-  o.frequency.exponentialRampToValueAtTime(freq * 0.75, now + 0.6);
-
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(0.05, now + 0.12);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
-
-  o.connect(g).connect(audioCtx.destination);
-  o.start(now);
-  o.stop(now + 1.2);
+  localStorage.setItem('rose_music', on ? '1' : '0');
+  document.getElementById('btnMusic').textContent = on ? '♫' : '♪';
 }
 
-const btnMute = document.getElementById('btnMute');
-btnMute.textContent = muted ? '×' : '♪';
-btnMute.addEventListener('click', (e) => {
+const btnMusic = document.getElementById('btnMusic');
+btnMusic.addEventListener('click', (e) => {
   e.stopPropagation();
-  muted = !muted;
-  localStorage.setItem('rose_muted', muted ? '0' : '1');
-  btnMute.textContent = muted ? '×' : '♪';
+  setMusic(!musicOn);
 });
+
+// Автозапуск музыки — только после первого жеста (политика браузеров)
+let musicArmed = localStorage.getItem('rose_music') !== '0'; // по умолчанию включена
+document.addEventListener('pointerdown', function firstGesture() {
+  document.removeEventListener('pointerdown', firstGesture);
+  if (musicArmed) setMusic(true);
+}, { once: true });
 
 document.getElementById('btnShare').addEventListener('click', async (e) => {
   e.stopPropagation();
@@ -908,9 +955,6 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (!audioCtx) initAudio();
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-
   const rect = renderer.domElement.getBoundingClientRect();
   pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
   pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -920,7 +964,6 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (hit) {
     const phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     toast(phrase);
-    ping(520 + Math.random() * 160);
   }
 });
 
