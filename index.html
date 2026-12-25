@@ -186,6 +186,8 @@ function makeWordAtlas() {
   return { tex, aspect: W / CELL_H, count: PHRASES.length };
 }
 
+const { tex: wordTex, aspect: wordAspect, count: WORD_COUNT } = makeWordAtlas();
+
 // ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
 function petalSurface({
   length = 1, width = 0.6,
@@ -364,7 +366,6 @@ addLeafAnchors({
 const HARD_CAP = (() => {
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
-  // Если прошлый запуск показал низкий FPS — снижаем cap
   const degraded = localStorage.getItem('rose_degraded') === '1';
   if (degraded) return 6000;
   if (cores >= 8 && mem >= 4) return 14000;
@@ -399,7 +400,6 @@ for (let i = 0; i < WORDS; i++) {
   partAttr[i]  = a.part === 'petal' ? 0 : (a.part === 'stem' ? 1 : (a.part === 'leaf' ? 2 : 3));
   layerAttr[i] = a.layerT ?? 0;
 
-  // >>> спиральное раскрытие: высота + угол лепестка
   const yPart = THREE.MathUtils.clamp((a.pos.y + 1.7) / 3.0, 0, 1);
   const sPart = (Math.sin(a.spiral || 0) * 0.5 + 0.5) * 0.35;
   revealAttr[i] = THREE.MathUtils.clamp(yPart * 0.65 + sPart, 0, 1);
@@ -418,8 +418,8 @@ const uniforms = {
   uReveal:    { value: 0 },
   uTex:       { value: wordTex },
   uWordCount: { value: WORD_COUNT },
-  uPointer:   { value: new THREE.Vector3(999, 999, 999) }, // >>> мировая точка указателя
-  uPulse:     { value: 0 },                                // >>> финальный «вздох»
+  uPointer:   { value: new THREE.Vector3(999, 999, 999) },
+  uPulse:     { value: 0 },
 };
 
 const wordMat = new THREE.ShaderMaterial({
@@ -513,13 +513,11 @@ const wordMat = new THREE.ShaderMaterial({
       } else if (vPart < 2.5) {
         hue = 0.90; sat = 0.66; val = 0.22;
       } else {
-        // >>> чашелистики — приглушённо-зелёные
         hue = 0.30; sat = 0.55; val = 0.18;
       }
 
       hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
 
-      // >>> реакция на указатель
       float dPtr = distance(vWorldPos, uPointer);
       float ptrInfluence = smoothstep(0.85, 0.0, dPtr);
       val *= (1.0 + ptrInfluence * 0.55);
@@ -529,7 +527,6 @@ const wordMat = new THREE.ShaderMaterial({
       float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
       float bright = (val * flicker + spark * 0.18) * local;
 
-      // >>> финальный «вздох»
       bright *= (1.0 + uPulse * 0.28);
 
       vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
@@ -588,7 +585,6 @@ rose.rotation.z = 0.08;
 rose.position.set(0, 0.7, 0);
 scene.add(rose);
 
-// >>> сфера-обёртка для клика/тапа (raycast дёшев)
 const hitSphere = new THREE.Mesh(
   new THREE.SphereGeometry(0.95, 16, 12),
   new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
@@ -786,7 +782,6 @@ if (ENABLE_BLOOM) {
   );
   composer.addPass(bloomPass);
 
-  // >>> виньетка + лёгкое зерно
   gradePass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
@@ -839,7 +834,6 @@ function initAudio() {
     droneGain.gain.value = muted ? 0 : 0.05;
     droneGain.connect(audioCtx.destination);
 
-    // лёгкий дрон из двух осцилляторов
     const o1 = audioCtx.createOscillator();
     o1.type = 'sine'; o1.frequency.value = 110;
     const o2 = audioCtx.createOscillator();
@@ -915,7 +909,6 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   uniforms.uPointer.value.copy(pointerWorld);
 });
 
-// тач: то же самое через pointer-события
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (!audioCtx) initAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -952,7 +945,6 @@ function animate() {
   uniforms.uReveal.value = THREE.MathUtils.clamp(elapsed / 4.5, 0, 1);
   uniforms.uTime.value = t;
 
-  // >>> финальный «вздох»: 4.6–6.0с
   if (elapsed > 4.6 && elapsed < 6.0) {
     const k = (elapsed - 4.6) / 1.4;
     pulse = Math.sin(k * Math.PI);
@@ -972,11 +964,6 @@ function animate() {
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
   hitSphere.rotation.copy(rose.rotation);
 
-  // >>> параллакс камеры по указателю (мягко)
-  const px = (pointerNDC.x || 0) * 0.12;
-  const py = (pointerNDC.y || 0) * 0.08;
-  camera.position.x += (px * 0.4 - camera.position.x * 0.0) * 0.0; // заглушка, чтобы не ломать OrbitControls
-
   controls.update();
 
   rose.getWorldPosition(roseCenterWorld);
@@ -987,7 +974,6 @@ function animate() {
   if (composer) composer.render();
   else renderer.render(scene, camera);
 
-  // >>> авто-деградация по FPS (первые ~90 кадров)
   if (!fpsChecked) {
     fpsFrames++; fpsAcc += dt;
     if (fpsFrames >= 90) {
@@ -997,7 +983,6 @@ function animate() {
         localStorage.setItem('rose_degraded', '1');
         console.warn('Low FPS:', fps.toFixed(1), '→ degraded mode next load');
       }
-      // сохраняем позицию камеры
       try {
         localStorage.setItem('rose_cam', JSON.stringify({
           pos: camera.position.toArray(),
@@ -1027,8 +1012,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     renderer.setAnimationLoop(null);
   } else {
-    clock.getDelta(); // сброс дельты
-    // >>> корректный реveal после возврата
+    clock.getDelta();
     if (revealStart !== null) {
       const cur = uniforms.uReveal.value;
       revealStart = clock.elapsedTime - cur * 4.5;
@@ -1036,16 +1020,6 @@ document.addEventListener('visibilitychange', () => {
     renderer.setAnimationLoop(animate);
   }
 });
-
-// >>> атлас строится после загрузки шрифтов
-document.fonts.ready.then(() => {
-  // атлас уже создан синхронно выше; если Georgia не успела — пересоберём текстуру
-  const { tex } = makeWordAtlas();
-  wordTex.dispose?.();
-  uniforms.uTex.value = tex;
-  wordMat.uniforms.uTex.value = tex;
-  wordMat.needsUpdate = true;
-}).catch(() => {});
 
 setTimeout(() => document.getElementById('caption').classList.add('visible'), 3600);
 </script>
