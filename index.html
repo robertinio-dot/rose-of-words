@@ -119,18 +119,28 @@ function makeWordAtlas() {
 
     const cy = i * CELL_H + CELL_H / 2;
 
-    ctx.shadowColor = 'rgba(255, 70, 150, 1)';
-    ctx.shadowBlur = 22;
+    // >>> Тёмная обводка — буквы читаются на любом фоне
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(30, 0, 12, 0.95)';
+    ctx.strokeText(text, W / 2, cy + 2);
+
+    // >>> Свечение ослаблено (было blur 22 / 8)
+    ctx.shadowColor = 'rgba(255, 70, 150, 0.9)';
+    ctx.shadowBlur = 14;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(text, W / 2, cy + 2);
 
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
     ctx.fillText(text, W / 2, cy + 2);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;               // >>> резче текст при наклоне
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return { tex, aspect: W / CELL_H, count: PHRASES.length };
 }
@@ -431,45 +441,47 @@ const wordMat = new THREE.ShaderMaterial({
 
       vec4 tex = texture2D(uTex, uvAtlas);
       float alpha = tex.a;
-      if (alpha < 0.05) discard;
+      // >>> порог выше — края глифов не размазываются
+      if (alpha < 0.12) discard;
 
       float local = clamp((uReveal * 1.15 - vReveal) * 2.4, 0.0, 1.0);
       if (local < 0.02) discard;
 
       float hue, sat, val;
       if (vPart < 0.5) {
-        // лепестки: центр не пересвечен — яркость умеренная
+        // >>> лепестки: внутренние заметно темнее, чтобы центр не горел
         hue = mix(0.97, 0.80, vLayer);
         hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
-        sat = 0.88;
-        // было 0.80 → 0.58 (внутренние), чтобы центр не горел
-        val = mix(0.58, 0.40, vLayer);
+        sat = 0.90;
+        val = mix(0.34, 0.30, vLayer);   // было 0.58 → 0.40
       } else if (vPart < 1.5) {
-        hue = 0.96; sat = 0.75; val = 0.24;
+        hue = 0.96; sat = 0.78; val = 0.20;   // стебель
       } else if (vPart < 2.5) {
-        hue = 0.90; sat = 0.62; val = 0.26;
+        hue = 0.90; sat = 0.66; val = 0.22;   // лист
       } else {
-        hue = 0.94; sat = 0.68; val = 0.18;
+        hue = 0.94; sat = 0.70; val = 0.16;   // чашечка
       }
 
       hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
 
-      float flicker = 0.80 + 0.20 * sin(uTime * 2.0 + vPhase * 5.0);
+      float flicker = 0.82 + 0.18 * sin(uTime * 2.0 + vPhase * 5.0);
+      // >>> искра слабее (было 0.35)
       float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
-      float bright = (val * flicker + spark * 0.35) * local;
+      float bright = (val * flicker + spark * 0.18) * local;
 
-      // пульс убран — центр больше не «вспыхивает»
-      float afterglow = smoothstep(0.85, 1.0, uReveal) * (1.0 - smoothstep(1.0, 1.2, uReveal));
-      bright *= (1.0 + afterglow * 0.45);
-
+      // >>> afterglow-буст убран — центр не вспыхивает при раскрытии
       vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
       vec3 col = base * tex.rgb;
 
-      // мягче ореол и ниже общая альфа, чтобы additive-слои не складывались в белое пятно
-      float glow = smoothstep(0.0, 0.6, alpha);
-      col *= (0.70 + 0.35 * glow);
+      // >>> текст белее и контрастнее: тянем tex.rgb к белому
+      col *= mix(vec3(1.0), tex.rgb, 0.85);
 
-      gl_FragColor = vec4(col, alpha * local * 0.82);
+      // >>> ореол слабее (было 0.70 + 0.35)
+      float glow = smoothstep(0.0, 0.6, alpha);
+      col *= (0.55 + 0.25 * glow);
+
+      // >>> общая альфа ниже (было 0.82)
+      gl_FragColor = vec4(col, alpha * local * 0.62);
     }
   `
 });
@@ -700,11 +712,12 @@ if (ENABLE_BLOOM) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
+  // >>> порог выше (0.55), сила ниже (0.40)
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.55,   // было 0.95 — сильно ослаблено
-    0.75,
-    0.35    // threshold выше — bloom берёт только самые яркие места
+    0.40,
+    0.70,
+    0.55
   );
   composer.addPass(bloomPass);
 }
