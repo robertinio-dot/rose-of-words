@@ -26,21 +26,27 @@
   #timer {
     position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top));
     transform: translateX(-50%);
-    display: inline-flex; align-items: center; gap: 0.35em;
-    padding: 4px 12px; border-radius: 999px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 5px 14px; border-radius: 14px;
     border: 1px solid rgba(255, 190, 215, 0.18);
     background: rgba(20, 0, 10, 0.28);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    font-size: 12px; letter-spacing: 0.06em;
     color: #ffd6e0; opacity: 0; pointer-events: none;
     transition: opacity 0.6s ease;
     text-shadow: 0 0 10px rgba(255, 90, 150, 0.35);
-    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     z-index: 8;
   }
   #timer.visible { opacity: 0.62; }
   #timer.dim     { opacity: 0.12; }
+  #timer .label {
+    font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: #ffb8cc; opacity: 0.8;
+  }
+  #timer .value {
+    font-size: 12px; letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+  }
   #timer .num { color: #fff; }
 
   #caption {
@@ -801,6 +807,138 @@ function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
 const { points: starfield, mat: starMat } = makeStarfield(2200, 26, 70);
 scene.add(starfield);
 
+// ==================== ЗЕМЛЯ И ЛУНА НА ФОНЕ ====================
+function makeEarth() {
+  const geo = new THREE.SphereGeometry(6.5, 48, 32);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime:           { value: 0 },
+      uRoseCenterView: { value: new THREE.Vector3() },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      varying vec3 vDir;
+      varying float vViewZ;
+      void main() {
+        vDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewZ = mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform vec3 uRoseCenterView;
+      varying vec3 vDir;
+      varying float vViewZ;
+
+      float hash(vec3 p) {
+        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+      }
+      float noise(vec3 p) {
+        vec3 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(vec3(i.x, i.y, i.z)), hash(vec3(i.x + 1.0, i.y, i.z)), f.x),
+              mix(hash(vec3(i.x, i.y + 1.0, i.z)), hash(vec3(i.x + 1.0, i.y + 1.0, i.z)), f.x), f.y),
+          mix(mix(hash(vec3(i.x, i.y, i.z + 1.0)), hash(vec3(i.x + 1.0, i.y, i.z + 1.0)), f.x),
+              mix(hash(vec3(i.x, i.y + 1.0, i.z + 1.0)), hash(vec3(i.x + 1.0, i.y + 1.0, i.z + 1.0)), f.x), f.y),
+          f.z);
+      }
+
+      void main() {
+        if (vViewZ > uRoseCenterView.z - 3.0) discard;
+
+        vec3 d = normalize(vDir);
+        float continents = noise(d * 2.6 + vec3(0.0, uTime * 0.01, 0.0));
+        float clouds = noise(d * 5.5 + vec3(uTime * 0.015, 0.0, 0.0));
+        float mask = smoothstep(0.48, 0.62, continents);
+
+        vec3 ocean = vec3(0.05, 0.14, 0.38);
+        vec3 land  = vec3(0.16, 0.28, 0.16);
+        vec3 col = mix(ocean, land, mask);
+
+        col = mix(col, vec3(0.85, 0.9, 1.0), smoothstep(0.62, 0.8, clouds) * 0.35);
+
+        float rim = pow(1.0 - max(0.0, d.z), 2.0);
+        col += vec3(0.2, 0.5, 1.0) * rim * 0.9;
+
+        float alpha = 0.55 + 0.35 * rim;
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(-13, 5, -28);
+  mesh.frustumCulled = false;
+  return { mesh, mat };
+}
+
+function makeMoon() {
+  const geo = new THREE.SphereGeometry(2.2, 40, 26);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime:           { value: 0 },
+      uRoseCenterView: { value: new THREE.Vector3() },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      varying vec3 vDir;
+      varying float vViewZ;
+      void main() {
+        vDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewZ = mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform vec3 uRoseCenterView;
+      varying vec3 vDir;
+      varying float vViewZ;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+
+      void main() {
+        if (vViewZ > uRoseCenterView.z - 2.0) discard;
+
+        vec3 d = normalize(vDir);
+        float craters = noise(d.xy * 6.0) * 0.5 + noise(d.xy * 14.0) * 0.25;
+        float craters2 = smoothstep(0.55, 0.75, noise(d.zy * 9.0 + 3.0));
+
+        vec3 base = vec3(0.86, 0.87, 0.92);
+        vec3 col = base * (0.72 + craters * 0.35);
+        col = mix(col, vec3(0.62, 0.63, 0.70), craters2 * 0.5);
+
+        float rim = pow(1.0 - max(0.0, d.z), 2.0);
+        col += vec3(0.9, 0.95, 1.0) * rim * 0.35;
+
+        float alpha = 0.75 + 0.2 * rim;
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(10, 3.5, -22);
+  mesh.frustumCulled = false;
+  return { mesh, mat };
+}
+
+const { mesh: earth, mat: earthMat } = makeEarth();
+const { mesh: moon,  mat: moonMat  } = makeMoon();
+scene.add(earth, moon);
+
 // ==================== BLOOM + ВИНЬЕТКА ====================
 let composer = null;
 let bloomPass = null;
@@ -868,14 +1006,38 @@ console.log('Bloom enabled:', ENABLE_BLOOM);
 document.getElementById('btnShare').addEventListener('click', async (e) => {
   e.stopPropagation();
   const url = location.href;
+  const text = 'Для тебя, Еся. Каждое слово — от всего сердца.';
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Для тебя', text, url });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+
   try {
-    if (navigator.share) {
-      await navigator.share({ title: 'Для тебя', text: 'Для тебя, Еся. Каждое слово — от всего сердца.', url });
-    } else {
+    if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(url);
       toast('Ссылка скопирована');
+      return;
     }
   } catch (err) {}
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    toast(ok ? 'Ссылка скопирована' : 'Скопируй вручную: ' + url, ok ? 2200 : 4000);
+  } catch (err) {
+    toast('Скопируй вручную: ' + url, 4000);
+  }
 });
 
 // ==================== КЛИК ПО РОЗЕ → ФРАЗА + СЕРДЕЧКО ====================
@@ -928,11 +1090,14 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   }
 });
 
-// ==================== ТАЙМЕР СВЕРХУ (от 13.08.2026 14:24) ====================
+// ==================== ТАЙМЕР СВЕРХУ + ПОДПИСЬ ====================
 (function togetherTimer() {
   const el = document.getElementById('timer');
   const START = new Date(2026, 7, 13, 14, 24, 0);
   let dimTimer = null;
+
+  el.innerHTML = `<div class="label">мы вместе уже</div><div class="value"></div>`;
+  const valueEl = el.querySelector('.value');
 
   function pad(n) { return String(n).padStart(2, '0'); }
   function pluralDays(n) {
@@ -951,7 +1116,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     const m = Math.floor((totalSec % 3600) / 60);
     const s = totalSec % 60;
 
-    el.innerHTML =
+    valueEl.innerHTML =
       `<span class="num">${d}</span> ${pluralDays(d)}` +
       ` · <span class="num">${pad(h)}</span> ч` +
       ` · <span class="num">${pad(m)}</span> мин` +
@@ -1006,10 +1171,14 @@ function animate() {
 
   starMat.uniforms.uTime.value = t;
   auroraMat.uniforms.uTime.value = t;
+  earthMat.uniforms.uTime.value = t;
+  moonMat.uniforms.uTime.value = t;
   if (gradePass) gradePass.uniforms.uTime.value = t;
 
   starfield.rotation.y = t * 0.01;
   starfield.rotation.x = 0.1 * Math.sin(t * 0.05);
+  earth.rotation.y = t * 0.01;
+  moon.rotation.y  = t * 0.02;
 
   rose.rotation.y += dt * 0.16;
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
@@ -1028,6 +1197,8 @@ function animate() {
   roseCenterView.copy(roseCenterWorld).applyMatrix4(camera.matrixWorldInverse);
   starMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
   auroraMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
+  earthMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
+  moonMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
 
   if (composer) composer.render();
   else renderer.render(scene, camera);
