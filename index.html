@@ -23,6 +23,27 @@
 
   #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 
+  /* >>> Таймер сверху, не мешает розе */
+  #timer {
+    position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top));
+    transform: translateX(-50%);
+    display: inline-flex; align-items: center; gap: 0.35em;
+    padding: 4px 12px; border-radius: 999px;
+    border: 1px solid rgba(255, 190, 215, 0.18);
+    background: rgba(20, 0, 10, 0.28);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    font-size: 12px; letter-spacing: 0.06em;
+    color: #ffd6e0; opacity: 0; pointer-events: none;
+    transition: opacity 0.6s ease;
+    text-shadow: 0 0 10px rgba(255, 90, 150, 0.35);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    z-index: 8;
+  }
+  #timer.visible { opacity: 0.62; }
+  #timer.dim     { opacity: 0.12; }
+  #timer .num { color: #fff; }
+
   #caption {
     position: fixed; left: 0; right: 0;
     bottom: calc(22px + env(safe-area-inset-bottom));
@@ -48,6 +69,21 @@
     white-space: nowrap;
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+  /* >>> всплывающее сердечко при клике */
+  .heart-pop {
+    position: fixed; z-index: 9;
+    pointer-events: none;
+    font-size: 22px; color: #ff5c95;
+    text-shadow: 0 0 14px rgba(255, 70, 140, 0.9);
+    animation: heartRise 1.2s ease-out forwards;
+    will-change: transform, opacity;
+  }
+  @keyframes heartRise {
+    0%   { opacity: 0; transform: translate(-50%, 0) scale(0.6); }
+    15%  { opacity: 1; transform: translate(-50%, -10px) scale(1.05); }
+    100% { opacity: 0; transform: translate(-50%, -70px) scale(0.9); }
+  }
 
   .ui-btn {
     position: fixed; z-index: 10;
@@ -76,6 +112,7 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="timer"></div>
   <div id="caption">
     Для тебя, Еся.<br />
     Каждое слово — от всего сердца.
@@ -120,7 +157,6 @@ controls.minPolarAngle = Math.PI * 0.16;
 controls.maxPolarAngle = Math.PI * 0.84;
 controls.target.set(0, 0.65, 0);
 
-// Восстановление камеры
 try {
   const savedCam = JSON.parse(localStorage.getItem('rose_cam') || 'null');
   if (savedCam && Array.isArray(savedCam.pos)) {
@@ -130,7 +166,7 @@ try {
   }
 } catch (e) {}
 
-// ==================== АТЛАС СЛОВ (12 фраз) ====================
+// ==================== АТЛАС СЛОВ ====================
 const PHRASES = [
   'Я люблю тебя',
   'Котёнок мой',
@@ -832,11 +868,14 @@ if (ENABLE_BLOOM) {
 }
 console.log('Bloom enabled:', ENABLE_BLOOM);
 
-// ==================== ФОНОВАЯ МУЗЫКА (WebAudio, без файлов) ====================
+// ==================== ТЁПЛАЯ МУЗЫКА (мажор + колокольчики) ====================
 let audioCtx = null;
 let musicGain = null;
-let musicNodes = [];
+let musicPadGain = null;
 let musicOn = false;
+let bellTimer = null;
+
+const PENTA = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33]; // C D E G A C D
 
 function buildMusic() {
   if (audioCtx) return;
@@ -848,58 +887,94 @@ function buildMusic() {
   musicGain.gain.value = 0;
   musicGain.connect(audioCtx.destination);
 
-  // Мягкий эмбиент: несколько синусов + медленный LFO
-  const freqs = [110, 164.81, 220, 329.63]; // A2, E3, A3, E4 — открытая квинта
-  const gains = [0.35, 0.22, 0.18, 0.10];
+  // Мягкий мажорный пэд C–E–G (терция — тепло)
+  musicPadGain = audioCtx.createGain();
+  musicPadGain.gain.value = 0.5;
+  musicPadGain.connect(musicGain);
 
-  freqs.forEach((f, i) => {
+  const padFreqs = [130.81, 164.81, 196.00, 329.63]; // C3, E3, G3, E4
+  const padGains = [0.30, 0.26, 0.22, 0.10];
+
+  padFreqs.forEach((f, i) => {
     const o = audioCtx.createOscillator();
     o.type = 'sine';
     o.frequency.value = f;
 
-    // лёгкая расстройка для «тепла»
-    const det = audioCtx.createOscillator();
-    det.type = 'sine';
-    det.frequency.value = f * (1 + (i % 2 ? 0.002 : -0.002));
-    const detGain = audioCtx.createGain();
-    detGain.gain.value = 0.5;
-
     const g = audioCtx.createGain();
-    g.gain.value = gains[i];
+    g.gain.value = padGains[i];
 
-    // медленный LFO на громкость
     const lfo = audioCtx.createOscillator();
     lfo.type = 'sine';
-    lfo.frequency.value = 0.05 + i * 0.013;
+    lfo.frequency.value = 0.04 + i * 0.011;
     const lfoGain = audioCtx.createGain();
-    lfoGain.gain.value = gains[i] * 0.35;
+    lfoGain.gain.value = padGains[i] * 0.4;
     lfo.connect(lfoGain).connect(g.gain);
 
-    o.connect(g);
-    det.connect(detGain).connect(g);
-    g.connect(musicGain);
-
+    o.connect(g).connect(musicPadGain);
     o.start();
-    det.start();
     lfo.start();
-    musicNodes.push(o, det, lfo);
   });
+
+  // Редкие нежные колокольчики из пентатоники
+  scheduleBell();
+}
+
+function scheduleBell() {
+  clearTimeout(bellTimer);
+  if (!audioCtx || !musicOn) return;
+  bellTimer = setTimeout(() => {
+    if (audioCtx && musicOn) {
+      playBell();
+      scheduleBell();
+    }
+  }, 1800 + Math.random() * 2600);
+}
+
+function playBell() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const freq = PENTA[Math.floor(Math.random() * PENTA.length)];
+
+  const o = audioCtx.createOscillator();
+  o.type = 'sine';
+  o.frequency.value = freq;
+
+  const o2 = audioCtx.createOscillator();
+  o2.type = 'sine';
+  o2.frequency.value = freq * 2.01;
+
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.exponentialRampToValueAtTime(0.045, now + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+
+  const g2 = audioCtx.createGain();
+  g2.gain.value = 0.35;
+
+  o.connect(g);
+  o2.connect(g2).connect(g);
+  g.connect(musicGain);
+
+  o.start(now); o.stop(now + 1.5);
+  o2.start(now); o2.stop(now + 1.5);
 }
 
 function setMusic(on) {
   if (!audioCtx) buildMusic();
   if (!audioCtx) return;
-
   if (audioCtx.state === 'suspended') audioCtx.resume();
 
   musicOn = on;
   const now = audioCtx.currentTime;
   musicGain.gain.cancelScheduledValues(now);
   musicGain.gain.setValueAtTime(musicGain.gain.value, now);
-  musicGain.gain.linearRampToValueAtTime(on ? 0.06 : 0.0, now + 1.2);
+  musicGain.gain.linearRampToValueAtTime(on ? 0.055 : 0.0, now + 1.4);
 
   localStorage.setItem('rose_music', on ? '1' : '0');
   document.getElementById('btnMusic').textContent = on ? '♫' : '♪';
+
+  if (on) scheduleBell();
+  else clearTimeout(bellTimer);
 }
 
 const btnMusic = document.getElementById('btnMusic');
@@ -908,8 +983,7 @@ btnMusic.addEventListener('click', (e) => {
   setMusic(!musicOn);
 });
 
-// Автозапуск музыки — только после первого жеста (политика браузеров)
-let musicArmed = localStorage.getItem('rose_music') !== '0'; // по умолчанию включена
+let musicArmed = localStorage.getItem('rose_music') !== '0';
 document.addEventListener('pointerdown', function firstGesture() {
   document.removeEventListener('pointerdown', firstGesture);
   if (musicArmed) setMusic(true);
@@ -928,7 +1002,7 @@ document.getElementById('btnShare').addEventListener('click', async (e) => {
   } catch (err) {}
 });
 
-// ==================== КЛИК ПО РОЗЕ → ФРАЗА ====================
+// ==================== КЛИК ПО РОЗЕ → ФРАЗА + СЕРДЕЧКО ====================
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 function toast(text, ms = 2200) {
@@ -936,6 +1010,16 @@ function toast(text, ms = 2200) {
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+function popHeart(x, y) {
+  const el = document.createElement('div');
+  el.className = 'heart-pop';
+  el.textContent = '♥';
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
 }
 
 const raycaster = new THREE.Raycaster();
@@ -964,10 +1048,54 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (hit) {
     const phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     toast(phrase);
+    popHeart(e.clientX, e.clientY);
   }
 });
 
-// ==================== АНИМАЦИЯ ====================
+// ==================== ТАЙМЕР СВЕРХУ ====================
+(function togetherTimer() {
+  const el = document.getElementById('timer');
+  const START = new Date(2026, 7, 13, 0, 0, 0);
+  let dimTimer = null;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function pluralDays(n) {
+    const a = n % 10, b = n % 100;
+    if (a === 1 && b !== 11) return 'день';
+    if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return 'дня';
+    return 'дней';
+  }
+
+  function tick() {
+    const now = new Date();
+    const diff = Math.max(0, now - START);
+    const totalSec = Math.floor(diff / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+
+    el.innerHTML =
+      `<span class="num">${d}</span> ${pluralDays(d)}` +
+      ` · <span class="num">${pad(h)}</span> ч` +
+      ` · <span class="num">${pad(m)}</span> мин` +
+      ` · <span class="num">${pad(s)}</span> с`;
+  }
+
+  function dim() {
+    el.classList.add('dim');
+    clearTimeout(dimTimer);
+    dimTimer = setTimeout(() => el.classList.remove('dim'), 1500);
+  }
+  renderer.domElement.addEventListener('pointerdown', dim);
+  window.addEventListener('touchstart', dim, { passive: true });
+
+  tick();
+  setInterval(tick, 1000);
+  setTimeout(() => el.classList.add('visible'), 3500);
+})();
+
+// ==================== АНИМАЦИЯ + АВТО-ОБЛЁТ ====================
 const clock = new THREE.Clock();
 let revealStart = null;
 let pulse = 0;
@@ -976,6 +1104,12 @@ const roseCenterWorld = new THREE.Vector3();
 const roseCenterView  = new THREE.Vector3();
 
 let fpsFrames = 0, fpsAcc = 0, fpsChecked = false;
+
+let lastUserInteract = 0;
+const IDLE_BEFORE_ORBIT = 8; // секунд
+
+controls.addEventListener('start', () => { lastUserInteract = clock.elapsedTime; });
+renderer.domElement.addEventListener('pointerdown', () => { lastUserInteract = clock.elapsedTime; });
 
 function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -1004,6 +1138,14 @@ function animate() {
   rose.rotation.y += dt * 0.16;
   rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
   hitSphere.rotation.copy(rose.rotation);
+
+  // >>> авто-облёт камеры после простоя
+  if (t - lastUserInteract > IDLE_BEFORE_ORBIT && elapsed > 5.0) {
+    const radius = camera.position.length();
+    const angle = Math.atan2(camera.position.x, camera.position.z) + dt * 0.18;
+    camera.position.x = Math.sin(angle) * radius;
+    camera.position.z = Math.cos(angle) * radius;
+  }
 
   controls.update();
 
