@@ -66,111 +66,116 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 1.4, 5.2);
+camera.position.set(0, 1.4, 5.6);
 camera.lookAt(0, 0.6, 0);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.enablePan = false;
-controls.minDistance = 1.8;
-controls.maxDistance = 8.5;
+controls.minDistance = 1.6;
+controls.maxDistance = 9.0;
 controls.minPolarAngle = Math.PI * 0.18;
-controls.maxPolarAngle = Math.PI * 0.80;
+controls.maxPolarAngle = Math.PI * 0.82;
 controls.target.set(0, 0.6, 0);
 
-// свет (пока для формы)
-scene.add(new THREE.AmbientLight(0xffffff, 0.45));
-const key = new THREE.PointLight(0xff6a95, 4, 25); key.position.set(3, 4, 4); scene.add(key);
-const rim = new THREE.PointLight(0x7a5aff, 3, 25); rim.position.set(-4, 1, -3); scene.add(rim);
+// свет (для будущих материалов; словам пока не нужен, но пусть будет)
+scene.add(new THREE.AmbientLight(0xffffff, 0.4));
 
-// ==================== МАТЕРИАЛЫ (пока серые/бордовые) ====================
-const petalMat = new THREE.MeshStandardMaterial({
-  color: 0x8a1030, roughness: 0.55, metalness: 0.05,
-  emissive: 0x2a0010, emissiveIntensity: 0.6,
-  side: THREE.DoubleSide
-});
-const stemMat = new THREE.MeshStandardMaterial({
-  color: 0x2a0a12, roughness: 0.8, metalness: 0.0,
-  emissive: 0x100006, emissiveIntensity: 0.4
-});
-const leafMat = new THREE.MeshStandardMaterial({
-  color: 0x3a0d1a, roughness: 0.7, metalness: 0.0,
-  emissive: 0x140008, emissiveIntensity: 0.4,
-  side: THREE.DoubleSide
-});
+// ==================== ТЕКСТУРА СЛОВА ====================
+// Рисуем «Я люблю тебя» один раз на canvas.
+function makeWordTexture() {
+  const W = 512, H = 128;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
 
-// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
-// u: 0..1 вдоль лепестка (от основания к кончику)
-// v: -1..1 поперёк
-function petalGeometry({
-  length = 1,
-  width = 0.6,
-  curl = 0.9,      // загиб кончика к центру
-  cup = 0.35,      // «чашечка» — поперечный изгиб
-  twist = 0.4,     // закрутка вдоль оси
-  segU = 24,
-  segV = 16,
-  tipSharp = 0.55  // насколько сужается к кончику
+  ctx.clearRect(0, 0, W, H);
+
+  // мягкое неоновое свечение под текстом
+  ctx.shadowColor = 'rgba(255, 80, 140, 0.9)';
+  ctx.shadowBlur = 18;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // подгоняем шрифт под ширину
+  let fontSize = 64;
+  const text = 'Я люблю тебя';
+  ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+  let w = ctx.measureText(text).width;
+  if (w > W - 40) {
+    fontSize = Math.floor(fontSize * (W - 40) / w);
+    ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+  }
+
+  // второй проход — для более плотного свечения
+  ctx.fillText(text, W / 2, H / 2 + 2);
+  ctx.shadowBlur = 6;
+  ctx.fillText(text, W / 2, H / 2 + 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, aspect: W / H };
+}
+
+const { tex: wordTex, aspect: wordAspect } = makeWordTexture();
+
+// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК (источник точек) ====================
+// Возвращает { point(u,v), normal(u,v) } — без создания меша.
+function petalSurface({
+  length = 1, width = 0.6,
+  curl = 0.9, cup = 0.35, twist = 0.4,
+  tipSharp = 0.55
 } = {}) {
-  const geo = new THREE.BufferGeometry();
-  const pos = [];
-  const idx = [];
-
-  for (let iu = 0; iu <= segU; iu++) {
-    const u = iu / segU;
-    // ширина: максимум в середине, сужение к основанию и кончику
+  function P(u, v) {
     const baseTaper = Math.sin(Math.PI * Math.pow(u, 0.85));
     const tipTaper = Math.pow(1 - u, tipSharp);
     const w = width * (0.55 + 0.45 * baseTaper) * (0.25 + 0.75 * tipTaper);
 
-    for (let iv = 0; iv <= segV; iv++) {
-      const v = (iv / segV) * 2 - 1; // -1..1
+    const x = v * w;
+    const y = u * length;
+    const zCurl = -curl * Math.pow(u, 2.2) * length * 0.55;
+    const zCup  =  cup  * (v * v) * w * 0.9;
 
-      // локальные координаты лепестка
-      const x = v * w;
-      // продольная ось + загиб
-      const y = u * length;
-      // изгиб к центру (по u) и «чашечка» (по v)
-      const zCurl = -curl * Math.pow(u, 2.2) * length * 0.55;
-      const zCup  =  cup  * (v * v) * w * 0.9;
+    const ang = twist * u;
+    const cs = Math.cos(ang), sn = Math.sin(ang);
+    const xr = x * cs - zCup * sn;
+    const zr = x * sn + zCup * cs;
 
-      // закрутка вокруг продольной оси
-      const ang = twist * u;
-      const cs = Math.cos(ang), sn = Math.sin(ang);
-      const xr = x * cs - zCup * sn;
-      const zr = x * sn + zCup * cs;
-
-      pos.push(xr, y, zCurl + zr);
-    }
+    return new THREE.Vector3(xr, y, zCurl + zr);
   }
 
-  for (let iu = 0; iu < segU; iu++) {
-    for (let iv = 0; iv < segV; iv++) {
-      const a = iu * (segV + 1) + iv;
-      const b = a + 1;
-      const c = a + (segV + 1);
-      const d = c + 1;
-      idx.push(a, c, b,  b, c, d);
-    }
+  // нормаль численно, через частные производные
+  function N(u, v) {
+    const e = 1e-3;
+    const u0 = Math.max(0, u - e), u1 = Math.min(1, u + e);
+    const v0 = Math.max(-1, v - e), v1 = Math.min(1, v + e);
+    const pu = P(u1, v).sub(P(u0, v));
+    const pv = P(u, v1).sub(P(u, v0));
+    const n = new THREE.Vector3().crossVectors(pu, pv);
+    if (n.lengthSq() < 1e-12) return new THREE.Vector3(0, 0, 1);
+    return n.normalize();
   }
 
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
+  return { P, N };
 }
 
-// ==================== БУТОН ====================
-const rose = new THREE.Group();
+// ==================== ГЕНЕРАЦИЯ ЯКОРЕЙ ====================
+// Каждый якорь: { pos: Vector3 (мировые коорд. внутри rose), nrm: Vector3, part: 'petal'|'stem'|'leaf' }
+const anchors = [];
 
+// --- лепестки бутона ---
 const NUM_PETALS = 18;
-const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ~137.5°
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 for (let i = 0; i < NUM_PETALS; i++) {
-  const t = i / (NUM_PETALS - 1); // 0 = внутренний, 1 = внешний
+  const t = i / (NUM_PETALS - 1); // 0 внутренний → 1 внешний
 
-  const geo = petalGeometry({
+  const surf = petalSurface({
     length: 0.55 + 0.55 * t,
     width:  0.28 + 0.38 * t,
     curl:   1.15 - 0.55 * t,
@@ -179,27 +184,41 @@ for (let i = 0; i < NUM_PETALS; i++) {
     tipSharp: 0.75 - 0.25 * t
   });
 
-  const petal = new THREE.Mesh(geo, petalMat);
-
-  // позиция по спирали: угол — золотой, наклон — от почти закрытого к раскрытому
-  const angle = i * GOLDEN;
-  const tilt  = 0.12 + 0.95 * t;        // наклон наружу
-  const radius = 0.04 + 0.10 * (1 - t); // внутренние чуть выше/ближе к оси
-
-  petal.position.set(
+  // та же трансформация, что была у меша-лепестка
+  const angle  = i * GOLDEN;
+  const tilt   = 0.12 + 0.95 * t;
+  const radius = 0.04 + 0.10 * (1 - t);
+  const basePos = new THREE.Vector3(
     Math.cos(angle) * radius,
     0.18 + 0.10 * (1 - t),
     Math.sin(angle) * radius
   );
+  const q = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
+  );
 
-  // поворот: сначала вокруг Y по спирали, потом наклон наружу вокруг локальной X
-  petal.rotation.y = -angle + Math.PI / 2;
-  petal.rotation.x = tilt;
+  // сколько точек на лепесток: внешние крупнее → чуть больше
+  const densityU = 14 + Math.round(6 * t);
+  const densityV = 9  + Math.round(4 * t);
 
-  rose.add(petal);
+  for (let iu = 0; iu <= densityU; iu++) {
+    const u = 0.06 + 0.90 * (iu / densityU); // не у самого края
+    for (let iv = 0; iv <= densityV; iv++) {
+      const v = -0.94 + 1.88 * (iv / densityV);
+
+      const p = surf.P(u, v);
+      const n = surf.N(u, v);
+
+      // локальные → мировые
+      p.applyQuaternion(q).add(basePos);
+      n.applyQuaternion(q).normalize();
+
+      anchors.push({ pos: p, nrm: n, part: 'petal', layerT: t });
+    }
+  }
 }
 
-// ==================== СТЕБЕЛЬ ====================
+// --- стебель ---
 const stemCurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, 0.15, 0),
   new THREE.Vector3(0.06, -0.35, 0.04),
@@ -207,36 +226,160 @@ const stemCurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0.04, -1.55, 0.02)
 ]);
 
-const stemGeo = new THREE.TubeGeometry(stemCurve, 40, 0.032, 10, false);
-const stem = new THREE.Mesh(stemGeo, stemMat);
-rose.add(stem);
+const STEM_RADIUS = 0.032;
+const stemSegments = 34;
+const stemAround = 7;
+const stemFrames = stemCurve.computeFrenetFrames(stemSegments, false);
 
-// ==================== ЛИСТЬЯ ====================
-function makeLeaf(scale = 1) {
-  const g = petalGeometry({
+for (let i = 0; i <= stemSegments; i++) {
+  const u = i / stemSegments;
+  const center = stemCurve.getPointAt(u);
+  const Nf = stemFrames.normals[i];
+  const Bf = stemFrames.binormals[i];
+
+  for (let j = 0; j < stemAround; j++) {
+    const a = (j / stemAround) * Math.PI * 2;
+    const dir = new THREE.Vector3()
+      .addScaledVector(Nf, Math.cos(a))
+      .addScaledVector(Bf, Math.sin(a))
+      .normalize();
+    const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
+    anchors.push({ pos, nrm: dir.clone(), part: 'stem' });
+  }
+}
+
+// --- листья ---
+function addLeafAnchors({
+  scale = 1,
+  position = new THREE.Vector3(),
+  euler = new THREE.Euler(),
+  densityU = 10,
+  densityV = 7
+}) {
+  const surf = petalSurface({
     length: 0.55 * scale,
     width: 0.24 * scale,
     curl: 0.15,
     cup: 0.55,
     twist: 0.0,
-    segU: 18,
-    segV: 12,
     tipSharp: 0.85
   });
-  return new THREE.Mesh(g, leafMat);
+  const q = new THREE.Quaternion().setFromEuler(euler);
+
+  for (let iu = 0; iu <= densityU; iu++) {
+    const u = 0.06 + 0.90 * (iu / densityU);
+    for (let iv = 0; iv <= densityV; iv++) {
+      const v = -0.92 + 1.84 * (iv / densityV);
+      const p = surf.P(u, v);
+      const n = surf.N(u, v);
+      p.applyQuaternion(q).add(position);
+      n.applyQuaternion(q).normalize();
+      anchors.push({ pos: p, nrm: n, part: 'leaf' });
+    }
+  }
 }
 
-const leaf1 = makeLeaf(1.0);
-leaf1.position.set(0.03, -0.55, 0.02);
-leaf1.rotation.set(-0.35, 0.6, -0.9);
-rose.add(leaf1);
+addLeafAnchors({
+  scale: 1.0,
+  position: new THREE.Vector3(0.03, -0.55, 0.02),
+  euler: new THREE.Euler(-0.35, 0.6, -0.9, 'XYZ')
+});
+addLeafAnchors({
+  scale: 0.85,
+  position: new THREE.Vector3(-0.02, -0.95, -0.02),
+  euler: new THREE.Euler(0.30, -0.7, 1.0, 'XYZ')
+});
 
-const leaf2 = makeLeaf(0.85);
-leaf2.position.set(-0.02, -0.95, -0.02);
-leaf2.rotation.set(0.30, -0.7, 1.0);
-rose.add(leaf2);
+// ==================== АДАПТИВНОЕ КОЛИЧЕСТВО ====================
+// Если якорей слишком много — прореживаем, чтобы телефон не вис.
+const HARD_CAP = (() => {
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  if (cores >= 8 && mem >= 4) return 6500;
+  if (cores >= 4 && mem >= 4) return 4800;
+  return 3600;
+})();
+
+let finalAnchors = anchors;
+if (anchors.length > HARD_CAP) {
+  const step = anchors.length / HARD_CAP;
+  const thinned = [];
+  for (let i = 0; i < anchors.length; i += step) {
+    thinned.push(anchors[Math.floor(i)]);
+  }
+  finalAnchors = thinned;
+}
+console.log('Anchors:', anchors.length, '→ instanced:', finalAnchors.length);
+
+// ==================== INSTANCED MESH ====================
+// Базовая плоскость под слово: 1×1, потом масштабируем под aspect.
+const wordGeo = new THREE.PlaneGeometry(1, 1);
+
+const wordMat = new THREE.MeshBasicMaterial({
+  map: wordTex,
+  transparent: true,
+  alphaTest: 0.08,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending, // неон
+  color: 0xffffff
+});
+
+const WORDS = finalAnchors.length;
+const instanced = new THREE.InstancedMesh(wordGeo, wordMat, WORDS);
+instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // позже пригодится для анимации
+
+// базовый размер одного слова в мировых единицах
+const BASE_WORD_HEIGHT = 0.042;
+const wordW = BASE_WORD_HEIGHT * wordAspect;
+const wordH = BASE_WORD_HEIGHT;
+
+const dummy = new THREE.Object3D();
+const tmpN = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+const qAlign = new THREE.Quaternion();
+const qSpin = new THREE.Quaternion();
+const zAxis = new THREE.Vector3(0, 0, 1);
+const upAxis = new THREE.Vector3(0, 1, 0);
+
+// псевдослучайный генератор, чтобы расстановка была стабильной
+function rand(seed) {
+  const x = Math.sin(seed * 9301 + 49297) * 233280;
+  return x - Math.floor(x);
+}
+
+for (let i = 0; i < WORDS; i++) {
+  const a = finalAnchors[i];
+
+  // нормаль
+  tmpN.copy(a.nrm);
+
+  // ориентируем плоскость слова: +Z плоскости → нормаль поверхности
+  qAlign.setFromUnitVectors(zAxis, tmpN);
+
+  // случайный поворот вокруг нормали (чтобы слова не лежали «по линейке»)
+  const spin = rand(i * 1.37) * Math.PI * 2;
+  qSpin.setFromAxisAngle(upAxis, spin); // вокруг локальной Z после qAlign
+  tmpQ.copy(qAlign).multiply(qSpin);
+
+  // позиция: чуть над поверхностью
+  dummy.position.copy(a.pos).addScaledVector(tmpN, 0.004);
+
+  // масштаб: слова чуть разного размера
+  const s = 0.82 + rand(i * 2.11) * 0.36;
+  dummy.scale.set(wordW * s, wordH * s, 1);
+
+  dummy.quaternion.copy(tmpQ);
+  dummy.updateMatrix();
+
+  instanced.setMatrixAt(i, dummy.matrix);
+}
+instanced.instanceMatrix.needsUpdate = true;
+instanced.frustumCulled = false; // вся роза в кадре
 
 // ==================== СБОРКА ====================
+const rose = new THREE.Group();
+rose.add(instanced);
 rose.position.set(0, 0.7, 0);
 scene.add(rose);
 
@@ -245,7 +388,7 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
-  rose.rotation.y += dt * 0.18; // медленное вращение
+  rose.rotation.y += dt * 0.18;
   controls.update();
   renderer.render(scene, camera);
 }
