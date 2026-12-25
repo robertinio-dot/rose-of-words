@@ -103,15 +103,6 @@
   .ui-btn:active { transform: scale(0.94); }
   #btnShare { top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
 </style>
-
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-  }
-}
-</script>
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -124,1175 +115,433 @@
 
   <div class="ui-btn" id="btnShare" title="Поделиться">↗</div>
 
-<script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+<script>
+(() => {
+  'use strict';
 
-// ==================== БАЗА ====================
-const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({
-  canvas, antialias: true, powerPreference: 'high-performance'
-});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(0x000000, 1);
+  // ==================== ФРАЗЫ ====================
+  const PHRASES = [
+    'Я люблю тебя',
+    'Котёнок мой',
+    'Любимая моя',
+    'Красотка моя',
+    'Крутость моя',
+    'Ты — моё сердце',
+    'Еся, ты чудо',
+    'Моё солнышко',
+    'С тобой тепло',
+    'Ты моя нежность',
+    'Я рядом всегда',
+    'Моя самая-самая',
+    'С тобой я дома',
+    'Ты мой лучик',
+    'Обнимаю тебя',
+    'Ты моя радость',
+    'С тобой всё легко',
+    'Ты моя вселенная',
+    'Моё счастье',
+    'Ты — моё вдохновение',
+    'С тобой хочется жить',
+    'Моя маленькая',
+    'Ты самая родная',
+    'Люблю твою улыбку',
+    'Ты моя навсегда'
+  ];
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
-scene.fog = new THREE.FogExp2(0x000000, 0.026);
+  // ==================== CANVAS ====================
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
 
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 300);
-camera.position.set(0, 1.5, 5.2);
-camera.lookAt(0, 0.65, 0);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.07;
-controls.enablePan = false;
-controls.minDistance = 1.4;
-controls.maxDistance = 9.5;
-controls.minPolarAngle = Math.PI * 0.16;
-controls.maxPolarAngle = Math.PI * 0.84;
-controls.target.set(0, 0.65, 0);
-
-try {
-  const savedCam = JSON.parse(localStorage.getItem('rose_cam') || 'null');
-  if (savedCam && Array.isArray(savedCam.pos)) {
-    camera.position.fromArray(savedCam.pos);
-    controls.target.fromArray(savedCam.target || [0, 0.65, 0]);
-    controls.update();
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
-} catch (e) {}
+  resize();
+  window.addEventListener('resize', resize);
 
-// ==================== АТЛАС СЛОВ (25 фраз) ====================
-const PHRASES = [
-  'Я люблю тебя',
-  'Котёнок мой',
-  'Любимая моя',
-  'Красотка моя',
-  'Крутость моя',
-  'Ты — моё сердце',
-  'Еся, ты чудо',
-  'Моё солнышко',
-  'С тобой тепло',
-  'Ты моя нежность',
-  'Я рядом всегда',
-  'Моя самая-самая',
-  'С тобой я дома',
-  'Ты мой лучик',
-  'Обнимаю тебя',
-  'Ты моя радость',
-  'С тобой всё легко',
-  'Ты моя вселенная',
-  'Моё счастье',
-  'Ты — моё вдохновение',
-  'С тобой хочется жить',
-  'Моя маленькая',
-  'Ты самая родная',
-  'Люблю твою улыбку',
-  'Ты моя навсегда'
-];
+  // ==================== РОЗА: ГЕНЕРАЦИЯ ЛЕПЕСТКОВ ====================
+  const NUM_PETALS = 18;
+  const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+  const petals = [];
 
-function makeWordAtlas() {
-  const W = 512;
-  const CELL_H = 128;
-  const H = CELL_H * PHRASES.length;
+  for (let i = 0; i < NUM_PETALS; i++) {
+    const t = i / (NUM_PETALS - 1);
+    const angle = i * GOLDEN;
+    const dist = 0.18 + 0.82 * t;
+    const len = 0.42 + 0.36 * t;
+    const width = 0.20 + 0.26 * t;
+    petals.push({
+      angle,
+      dist,
+      len,
+      width,
+      t,
+      phase: Math.random() * Math.PI * 2,
+      reveal: 0.10 + 0.80 * t + (Math.sin(angle) * 0.5 + 0.5) * 0.10,
+      hue: 0.97 - 0.17 * t,
+      words: []
+    });
+  }
 
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, W, H);
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  for (let i = 0; i < PHRASES.length; i++) {
-    const text = PHRASES[i];
-    let fontSize = 68;
-    ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
-    let w = ctx.measureText(text).width;
-    if (w > W - 28) {
-      fontSize = Math.floor(fontSize * (W - 28) / w);
-      ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
+  // слова внутри каждого лепестка
+  for (const p of petals) {
+    const n = 10 + Math.round(10 * p.t);
+    for (let k = 0; k < n; k++) {
+      const u = 0.10 + 0.85 * Math.random();
+      const v = -0.85 + 1.7 * Math.random();
+      p.words.push({
+        u, v,
+        phrase: PHRASES[(Math.random() * PHRASES.length) | 0],
+        size: 0.55 + Math.random() * 0.55,
+        spin: (Math.random() - 0.5) * 0.5,
+        phase: Math.random() * Math.PI * 2,
+        bright: 0.6 + Math.random() * 0.4
+      });
     }
-
-    const cy = i * CELL_H + CELL_H / 2;
-
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(30, 0, 12, 0.95)';
-    ctx.strokeText(text, W / 2, cy + 2);
-
-    ctx.shadowColor = 'rgba(255, 70, 150, 0.9)';
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, W / 2, cy + 2);
-
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, W / 2, cy + 2);
   }
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return { tex, aspect: W / CELL_H, count: PHRASES.length };
-}
-
-const { tex: wordTex, aspect: wordAspect, count: WORD_COUNT } = makeWordAtlas();
-
-// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
-function petalSurface({
-  length = 1, width = 0.6,
-  curl = 0.9, cup = 0.35, twist = 0.4,
-  tipSharp = 0.55
-} = {}) {
-  function P(u, v) {
-    const baseTaper = Math.sin(Math.PI * Math.pow(u, 0.85));
-    const tipTaper = Math.pow(1 - u, tipSharp);
-    const w = width * (0.55 + 0.45 * baseTaper) * (0.25 + 0.75 * tipTaper);
-
-    const x = v * w;
-    const y = u * length;
-    const zCurl = -curl * Math.pow(u, 2.2) * length * 0.55;
-    const zCup  =  cup  * (v * v) * w * 0.9;
-
-    const ang = twist * u;
-    const cs = Math.cos(ang), sn = Math.sin(ang);
-    const xr = x * cs - zCup * sn;
-    const zr = x * sn + zCup * cs;
-
-    return new THREE.Vector3(xr, y, zCurl + zr);
+  // ==================== ЗВЁЗДЫ ====================
+  const stars = [];
+  for (let i = 0; i < 260; i++) {
+    stars.push({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.4 + Math.random() * 1.4,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.4 + Math.random() * 1.2,
+      tint: Math.random()
+    });
   }
 
-  function N(u, v) {
-    const e = 1e-3;
-    const u0 = Math.max(0, u - e), u1 = Math.min(1, u + e);
-    const v0 = Math.max(-1, v - e), v1 = Math.min(1, v + e);
-    const pu = P(u1, v).sub(P(u0, v));
-    const pv = P(u, v1).sub(P(u, v0));
-    const n = new THREE.Vector3().crossVectors(pu, pv);
-    if (n.lengthSq() < 1e-12) return new THREE.Vector3(0, 0, 1);
-    return n.normalize();
-  }
+  // ==================== СОСТОЯНИЕ ====================
+  let revealStart = null;
+  let pointer = { x: -9999, y: -9999, active: false };
+  let lastInteract = 0;
+  let rot = 0;
 
-  return { P, N };
-}
+  function now() { return performance.now() / 1000; }
 
-// ==================== ЯКОРЯ ====================
-const anchors = [];
+  canvas.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = e.clientX - rect.left;
+    pointer.y = e.clientY - rect.top;
+    pointer.active = true;
+  });
+  canvas.addEventListener('pointerleave', () => { pointer.active = false; });
 
-const NUM_PETALS = 22;
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+  // клик по розе → фраза + сердечко
+  canvas.addEventListener('pointerdown', (e) => {
+    lastInteract = now();
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
 
-for (let i = 0; i < NUM_PETALS; i++) {
-  const t = i / (NUM_PETALS - 1);
+    // центр розы
+    const cx = W / 2;
+    const cy = H * 0.52;
+    const R = Math.min(W, H) * 0.30;
+    const d = Math.hypot(x - cx, y - cy);
 
-  const surf = petalSurface({
-    length: 0.52 + 0.50 * t,
-    width:  0.24 + 0.40 * t,
-    curl:   1.40 - 0.85 * t,
-    cup:    0.50 - 0.25 * t,
-    twist:  0.75 - 0.45 * t,
-    tipSharp: 0.85 - 0.35 * t
+    if (d < R * 1.25) {
+      const phrase = PHRASES[(Math.random() * PHRASES.length) | 0];
+      toast(phrase);
+      popHeart(e.clientX, e.clientY);
+    }
   });
 
-  const angle  = i * GOLDEN;
-  const tilt   = 0.04 + 1.10 * t;
-  const radius = 0.03 + 0.12 * (1 - t);
-  const basePos = new THREE.Vector3(
-    Math.cos(angle) * radius,
-    0.14 + 0.10 * (1 - t),
-    Math.sin(angle) * radius
-  );
-  const q = new THREE.Quaternion().setFromEuler(
-    new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
-  );
-
-  const densityU = 16 + Math.round(8 * t);
-  const densityV = 11 + Math.round(5 * t);
-
-  for (let iu = 0; iu <= densityU; iu++) {
-    const u = 0.05 + 0.92 * (iu / densityU);
-    for (let iv = 0; iv <= densityV; iv++) {
-      const v = -0.94 + 1.88 * (iv / densityV);
-
-      const p = surf.P(u, v);
-      const n = surf.N(u, v);
-
-      p.applyQuaternion(q).add(basePos);
-      n.applyQuaternion(q).normalize();
-
-      anchors.push({ pos: p, nrm: n, part: 'petal', layerT: t, spiral: angle });
-    }
-  }
-}
-
-// --- чашечка ---
-for (let k = 0; k < 6; k++) {
-  const ang = k * (Math.PI * 2 / 6) + 0.3;
-  const surf = petalSurface({
-    length: 0.30, width: 0.10,
-    curl: 0.55, cup: 0.35, twist: 0.25, tipSharp: 0.95
-  });
-  const basePos = new THREE.Vector3(Math.cos(ang) * 0.11, 0.04, Math.sin(ang) * 0.11);
-  const q = new THREE.Quaternion().setFromEuler(
-    new THREE.Euler(0.95, -ang + Math.PI / 2, 0, 'YXZ')
-  );
-  for (let iu = 0; iu <= 9; iu++) {
-    const u = 0.06 + 0.88 * (iu / 9);
-    for (let iv = 0; iv <= 5; iv++) {
-      const v = -0.9 + 1.8 * (iv / 5);
-      const p = surf.P(u, v);
-      const n = surf.N(u, v);
-      p.applyQuaternion(q).add(basePos);
-      n.applyQuaternion(q).normalize();
-      anchors.push({ pos: p, nrm: n, part: 'sepal', layerT: 0, spiral: ang });
-    }
-  }
-}
-
-// --- стебель ---
-const stemCurve = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(0, 0.08, 0),
-  new THREE.Vector3(0.08, -0.35, 0.06),
-  new THREE.Vector3(-0.07, -0.95, -0.05),
-  new THREE.Vector3(0.06, -1.55, 0.04)
-]);
-
-const STEM_RADIUS = 0.034;
-const stemSegments = 54;
-const stemAround = 10;
-const stemFrames = stemCurve.computeFrenetFrames(stemSegments, false);
-
-for (let i = 0; i <= stemSegments; i++) {
-  const u = i / stemSegments;
-  const center = stemCurve.getPointAt(u);
-  const Nf = stemFrames.normals[i];
-  const Bf = stemFrames.binormals[i];
-  const tangent = stemCurve.getTangentAt(u).normalize();
-
-  for (let j = 0; j < stemAround; j++) {
-    const a = (j / stemAround) * Math.PI * 2;
-    const dir = new THREE.Vector3()
-      .addScaledVector(Nf, Math.cos(a))
-      .addScaledVector(Bf, Math.sin(a))
-      .normalize();
-    const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
-    anchors.push({ pos, nrm: tangent.clone(), part: 'stem', layerT: 0, spiral: 0 });
-  }
-}
-
-// --- листья ---
-function addLeafAnchors({ scale = 1, position, euler, densityU = 16, densityV = 11 }) {
-  const surf = petalSurface({
-    length: 0.60 * scale, width: 0.28 * scale,
-    curl: 0.15, cup: 0.55, twist: 0.0, tipSharp: 0.85
-  });
-  const q = new THREE.Quaternion().setFromEuler(euler);
-
-  for (let iu = 0; iu <= densityU; iu++) {
-    const u = 0.04 + 0.94 * (iu / densityU);
-    for (let iv = 0; iv <= densityV; iv++) {
-      const v = -0.94 + 1.88 * (iv / densityV);
-      const p = surf.P(u, v);
-      const n = surf.N(u, v);
-      p.applyQuaternion(q).add(position);
-      n.applyQuaternion(q).normalize();
-      anchors.push({ pos: p, nrm: n, part: 'leaf', layerT: 0, spiral: 0 });
-    }
-  }
-}
-
-addLeafAnchors({
-  scale: 1.05,
-  position: new THREE.Vector3(0.05, -0.58, 0.04),
-  euler: new THREE.Euler(-0.35, 0.6, -0.9, 'XYZ')
-});
-addLeafAnchors({
-  scale: 0.90,
-  position: new THREE.Vector3(-0.04, -1.0, -0.04),
-  euler: new THREE.Euler(0.30, -0.7, 1.0, 'XYZ')
-});
-
-// ==================== АДАПТИВНОЕ КОЛИЧЕСТВО ====================
-const HARD_CAP = (() => {
-  const cores = navigator.hardwareConcurrency || 4;
-  const mem = navigator.deviceMemory || 4;
-  const degraded = localStorage.getItem('rose_degraded') === '1';
-  if (degraded) return 6000;
-  if (cores >= 8 && mem >= 4) return 14000;
-  if (cores >= 4 && mem >= 4) return 10000;
-  return 6500;
-})();
-
-let finalAnchors = anchors;
-if (anchors.length > HARD_CAP) {
-  const step = anchors.length / HARD_CAP;
-  const thinned = [];
-  for (let i = 0; i < anchors.length; i += step) {
-    thinned.push(anchors[Math.floor(i)]);
-  }
-  finalAnchors = thinned;
-}
-console.log('Anchors:', anchors.length, '→ instanced:', finalAnchors.length, 'HARD_CAP:', HARD_CAP);
-
-// ==================== INSTANCED MESH + ШЕЙДЕР ====================
-const wordGeo = new THREE.PlaneGeometry(1, 1);
-const WORDS = finalAnchors.length;
-
-const phaseAttr = new Float32Array(WORDS);
-const partAttr  = new Float32Array(WORDS);
-const layerAttr = new Float32Array(WORDS);
-const revealAttr = new Float32Array(WORDS);
-const wordIdxAttr = new Float32Array(WORDS);
-
-for (let i = 0; i < WORDS; i++) {
-  const a = finalAnchors[i];
-  phaseAttr[i] = Math.random() * Math.PI * 2;
-  partAttr[i]  = a.part === 'petal' ? 0 : (a.part === 'stem' ? 1 : (a.part === 'leaf' ? 2 : 3));
-  layerAttr[i] = a.layerT ?? 0;
-
-  const yPart = THREE.MathUtils.clamp((a.pos.y + 1.7) / 3.0, 0, 1);
-  const sPart = (Math.sin(a.spiral || 0) * 0.5 + 0.5) * 0.35;
-  revealAttr[i] = THREE.MathUtils.clamp(yPart * 0.65 + sPart, 0, 1);
-
-  wordIdxAttr[i] = Math.floor(Math.random() * WORD_COUNT);
-}
-
-wordGeo.setAttribute('aPhase',   new THREE.InstancedBufferAttribute(phaseAttr, 1));
-wordGeo.setAttribute('aPart',    new THREE.InstancedBufferAttribute(partAttr, 1));
-wordGeo.setAttribute('aLayer',   new THREE.InstancedBufferAttribute(layerAttr, 1));
-wordGeo.setAttribute('aReveal',  new THREE.InstancedBufferAttribute(revealAttr, 1));
-wordGeo.setAttribute('aWordIdx', new THREE.InstancedBufferAttribute(wordIdxAttr, 1));
-
-const uniforms = {
-  uTime:      { value: 0 },
-  uReveal:    { value: 0 },
-  uTex:       { value: wordTex },
-  uWordCount: { value: WORD_COUNT },
-  uPointer:   { value: new THREE.Vector3(999, 999, 999) },
-  uPulse:     { value: 0 },
-};
-
-const wordMat = new THREE.ShaderMaterial({
-  uniforms,
-  transparent: true,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-  vertexShader: /* glsl */`
-    attribute float aPhase;
-    attribute float aPart;
-    attribute float aLayer;
-    attribute float aReveal;
-    attribute float aWordIdx;
-
-    uniform float uTime;
-    uniform float uReveal;
-
-    varying vec2 vUv;
-    varying float vPhase;
-    varying float vPart;
-    varying float vLayer;
-    varying float vReveal;
-    varying float vWordIdx;
-    varying vec3  vWorldPos;
-
-    void main() {
-      vUv = uv;
-      vPhase = aPhase;
-      vPart = aPart;
-      vLayer = aLayer;
-      vReveal = aReveal;
-      vWordIdx = aWordIdx;
-
-      float local = clamp((uReveal * 1.15 - aReveal) * 2.4, 0.0, 1.0);
-      vec3 pos = position;
-
-      pos.z += (1.0 - local) * -0.25;
-      pos.xy *= mix(0.55, 1.0, local);
-
-      float breathe = 0.02 * sin(uTime * 1.1 + aPhase * 1.3);
-      pos.z += breathe * local;
-
-      vec4 worldPos = modelMatrix * instanceMatrix * vec4(pos, 1.0);
-      vWorldPos = worldPos.xyz;
-
-      gl_Position = projectionMatrix * viewMatrix * worldPos;
-    }
-  `,
-  fragmentShader: /* glsl */`
-    uniform sampler2D uTex;
-    uniform float uTime;
-    uniform float uReveal;
-    uniform float uWordCount;
-    uniform vec3  uPointer;
-    uniform float uPulse;
-
-    varying vec2 vUv;
-    varying float vPhase;
-    varying float vPart;
-    varying float vLayer;
-    varying float vReveal;
-    varying float vWordIdx;
-    varying vec3  vWorldPos;
-
-    vec3 hsv2rgb(vec3 c) {
-      vec4 K = vec4(1.0, 2.0/3.0, 1.0/3.0, 3.0);
-      vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
-      return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
-    }
-
-    void main() {
-      float vAtlas = (vUv.y + (uWordCount - 1.0 - vWordIdx)) / uWordCount;
-      vec2 uvAtlas = vec2(vUv.x, vAtlas);
-
-      vec4 tex = texture2D(uTex, uvAtlas);
-      float alpha = tex.a;
-      if (alpha < 0.12) discard;
-
-      float local = clamp((uReveal * 1.15 - vReveal) * 2.4, 0.0, 1.0);
-      if (local < 0.02) discard;
-
-      float hue, sat, val;
-      if (vPart < 0.5) {
-        hue = mix(0.97, 0.80, vLayer);
-        hue += 0.05 * sin(uTime * 0.55 + vPhase + vLayer * 4.0);
-        sat = 0.90;
-        val = mix(0.34, 0.30, vLayer);
-      } else if (vPart < 1.5) {
-        hue = 0.96; sat = 0.78; val = 0.20;
-      } else if (vPart < 2.5) {
-        hue = 0.90; sat = 0.66; val = 0.22;
-      } else {
-        hue = 0.30; sat = 0.55; val = 0.18;
-      }
-
-      hue += 0.03 * sin(uTime * 0.35 + vReveal * 6.0);
-
-      float dPtr = distance(vWorldPos, uPointer);
-      float ptrInfluence = smoothstep(0.85, 0.0, dPtr);
-      val *= (1.0 + ptrInfluence * 0.55);
-      hue += ptrInfluence * 0.04;
-
-      float flicker = 0.82 + 0.18 * sin(uTime * 2.0 + vPhase * 5.0);
-      float spark = pow(max(0.0, sin(uTime * 0.75 + vPhase * 11.0)), 22.0);
-      float bright = (val * flicker + spark * 0.18) * local;
-
-      bright *= (1.0 + uPulse * 0.28);
-
-      vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
-      vec3 col = base * tex.rgb;
-      col *= mix(vec3(1.0), tex.rgb, 0.85);
-
-      float glow = smoothstep(0.0, 0.6, alpha);
-      col *= (0.55 + 0.25 * glow);
-
-      gl_FragColor = vec4(col, alpha * local * 0.62);
-    }
-  `
-});
-
-const instanced = new THREE.InstancedMesh(wordGeo, wordMat, WORDS);
-instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-instanced.frustumCulled = false;
-
-// ---- расстановка ----
-const BASE_WORD_HEIGHT = 0.044;
-const wordW = BASE_WORD_HEIGHT * wordAspect * 1.12;
-const wordH = BASE_WORD_HEIGHT;
-
-const dummy = new THREE.Object3D();
-const tmpN = new THREE.Vector3();
-const tmpQ = new THREE.Quaternion();
-const qAlign = new THREE.Quaternion();
-const qSpin = new THREE.Quaternion();
-const zAxis = new THREE.Vector3(0, 0, 1);
-const upAxis = new THREE.Vector3(0, 1, 0);
-
-for (let i = 0; i < WORDS; i++) {
-  const a = finalAnchors[i];
-  tmpN.copy(a.nrm);
-
-  qAlign.setFromUnitVectors(zAxis, tmpN);
-  const spin = phaseAttr[i] * 0.9;
-  qSpin.setFromAxisAngle(upAxis, spin);
-  tmpQ.copy(qAlign).multiply(qSpin);
-
-  dummy.position.copy(a.pos).addScaledVector(tmpN, 0.003);
-
-  const s = 0.82 + ((phaseAttr[i] * 0.37) % 0.36);
-  dummy.scale.set(wordW * s, wordH * s, 1);
-
-  dummy.quaternion.copy(tmpQ);
-  dummy.updateMatrix();
-  instanced.setMatrixAt(i, dummy.matrix);
-}
-instanced.instanceMatrix.needsUpdate = true;
-
-// ==================== СБОРКА РОЗЫ ====================
-const rose = new THREE.Group();
-rose.add(instanced);
-rose.rotation.z = 0.08;
-rose.position.set(0, 0.7, 0);
-scene.add(rose);
-
-const hitSphere = new THREE.Mesh(
-  new THREE.SphereGeometry(0.95, 16, 12),
-  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-);
-hitSphere.position.copy(rose.position);
-scene.add(hitSphere);
-
-// ==================== СЕВЕРНОЕ СИЯНИЕ ====================
-function makeAurora() {
-  const geo = new THREE.SphereGeometry(90, 32, 24);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime:           { value: 0 },
-      uRoseCenterView: { value: new THREE.Vector3() },
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.BackSide,
-    vertexShader: /* glsl */`
-      varying vec3 vDir;
-      varying float vViewZ;
-      void main() {
-        vDir = normalize(position);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewZ = mv.z;
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */`
-      uniform float uTime;
-      uniform vec3 uRoseCenterView;
-      varying vec3 vDir;
-      varying float vViewZ;
-
-      float wave(vec2 p, float t) {
-        float v = 0.0;
-        v += sin(p.x * 1.4 + t * 0.6);
-        v += 0.6 * sin(p.x * 2.3 - t * 0.4 + p.y * 1.2);
-        v += 0.4 * sin(p.x * 0.8 + t * 0.3 + p.y * 0.7);
-        return v * 0.5 + 0.5;
-      }
-
-      void main() {
-        if (vViewZ > uRoseCenterView.z - 1.0) discard;
-
-        vec3 d = normalize(vDir);
-        float up = smoothstep(-0.15, 0.55, d.y);
-
-        float bandA = sin(d.x * 3.0 + d.z * 2.0 + uTime * 0.35);
-        float bandB = sin(d.x * 2.1 - d.z * 3.4 - uTime * 0.25);
-        float curtain = 0.5 + 0.5 * (bandA * 0.6 + bandB * 0.4);
-
-        float streaks = 0.6 + 0.4 * wave(vec2(d.x * 6.0 + d.z * 2.0, d.y * 0.8), uTime * 0.6);
-
-        vec3 teal    = vec3(0.10, 0.75, 0.55);
-        vec3 green   = vec3(0.20, 0.95, 0.45);
-        vec3 violet  = vec3(0.55, 0.30, 0.95);
-
-        float mixAB = smoothstep(0.35, 0.75, curtain);
-        vec3 col = mix(teal, green, mixAB * 0.7);
-        col = mix(col, violet, smoothstep(0.7, 1.0, curtain) * 0.5);
-
-        float a = up * curtain * streaks;
-        a *= 0.55;
-
-        gl_FragColor = vec4(col * a * 1.5, a);
-      }
-    `,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
-  return { mesh, mat };
-}
-
-const { mesh: aurora, mat: auroraMat } = makeAurora();
-scene.add(aurora);
-
-// ==================== ЗВЁЗДНОЕ НЕБО ====================
-function makeStarfield(count = 2200, radiusMin = 26, radiusMax = 70) {
-  const geo = new THREE.BufferGeometry();
-  const pos = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
-  const size = new Float32Array(count);
-  const phase = new Float32Array(count);
-
-  for (let i = 0; i < count; i++) {
-    const u = Math.random() * 2 - 1;
-    const theta = Math.random() * Math.PI * 2;
-    const r = radiusMin + Math.random() * (radiusMax - radiusMin);
-    const s = Math.sqrt(1 - u * u);
-
-    pos[i * 3 + 0] = r * s * Math.cos(theta);
-    pos[i * 3 + 1] = r * u * 0.7;
-    pos[i * 3 + 2] = r * s * Math.sin(theta);
-
-    const tint = Math.random();
-    let cr, cg, cb;
-    if (tint < 0.55) { cr = 1; cg = 1; cb = 1; }
-    else if (tint < 0.75) { cr = 1.0; cg = 0.78; cb = 0.88; }
-    else if (tint < 0.9) { cr = 0.82; cg = 0.88; cb = 1.0; }
-    else { cr = 0.9; cg = 0.75; cb = 1.0; }
-
-    const br = 0.35 + Math.random() * 0.65;
-    col[i * 3 + 0] = cr * br;
-    col[i * 3 + 1] = cg * br;
-    col[i * 3 + 2] = cb * br;
-
-    size[i] = 0.30 + Math.random() * 0.7;
-    phase[i] = Math.random() * Math.PI * 2;
+  // ==================== ТОСТ / СЕРДЕЧКО ====================
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function toast(text, ms = 2200) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
   }
 
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color',    new THREE.BufferAttribute(col, 3));
-  geo.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
-  geo.setAttribute('aPhase',   new THREE.BufferAttribute(phase, 1));
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime:           { value: 0 },
-      uPixel:          { value: renderer.getPixelRatio() },
-      uRoseCenterView: { value: new THREE.Vector3() },
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */`
-      attribute float aSize;
-      attribute float aPhase;
-      varying vec3 vColor;
-      varying float vTwinkle;
-      varying float vViewZ;
-      uniform float uTime;
-      uniform float uPixel;
-
-      void main() {
-        vColor = color;
-        vTwinkle = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase * 3.0);
-
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewZ = mv.z;
-        gl_Position = projectionMatrix * mv;
-
-        gl_PointSize = aSize * uPixel * (220.0 / -mv.z);
-      }
-    `,
-    fragmentShader: /* glsl */`
-      varying vec3 vColor;
-      varying float vTwinkle;
-      varying float vViewZ;
-      uniform vec3 uRoseCenterView;
-
-      void main() {
-        if (vViewZ > uRoseCenterView.z - 0.5) discard;
-
-        vec2 c = gl_PointCoord - 0.5;
-        float d = length(c);
-        if (d > 0.5) discard;
-        float core = smoothstep(0.5, 0.0, d);
-        float halo = smoothstep(0.5, 0.15, d) * 0.45;
-        float a = core + halo;
-        gl_FragColor = vec4(vColor * (1.0 + vTwinkle), a * vTwinkle);
-      }
-    `,
-    vertexColors: true
-  });
-
-  const points = new THREE.Points(geo, mat);
-  points.frustumCulled = false;
-  return { points, mat };
-}
-
-const { points: starfield, mat: starMat } = makeStarfield(2200, 26, 70);
-scene.add(starfield);
-
-// ==================== ЗЕМЛЯ И ЛУНА НА ФОНЕ ====================
-function makeEarth() {
-  const geo = new THREE.SphereGeometry(7.5, 96, 64);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime:           { value: 0 },
-      uRoseCenterView: { value: new THREE.Vector3() },
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */`
-      varying vec3 vDir;
-      varying float vViewZ;
-      void main() {
-        vDir = normalize(position);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewZ = mv.z;
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */`
-      uniform float uTime;
-      uniform vec3 uRoseCenterView;
-      varying vec3 vDir;
-      varying float vViewZ;
-
-      float hash(vec3 p) {
-        return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
-      }
-      float noise(vec3 p) {
-        vec3 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash(vec3(i.x, i.y, i.z)), hash(vec3(i.x + 1.0, i.y, i.z)), f.x),
-              mix(hash(vec3(i.x, i.y + 1.0, i.z)), hash(vec3(i.x + 1.0, i.y + 1.0, i.z)), f.x), f.y),
-          mix(mix(hash(vec3(i.x, i.y, i.z + 1.0)), hash(vec3(i.x + 1.0, i.y, i.z + 1.0)), f.x),
-              mix(hash(vec3(i.x, i.y + 1.0, i.z + 1.0)), hash(vec3(i.x + 1.0, i.y + 1.0, i.z + 1.0)), f.x), f.y),
-          f.z);
-      }
-      float fbm(vec3 p) {
-        float v = 0.0, a = 0.5;
-        for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
-        return v;
-      }
-
-      void main() {
-        if (vViewZ > uRoseCenterView.z - 6.0) discard;
-
-        vec3 d = normalize(vDir);
-
-        float continents = fbm(d * 2.2 + vec3(0.0, uTime * 0.006, 0.0));
-        float mask = smoothstep(0.48, 0.60, continents);
-
-        float clouds = fbm(d * 5.0 + vec3(uTime * 0.012, 0.0, 0.0));
-        float cloudMask = smoothstep(0.55, 0.75, clouds);
-
-        vec3 ocean = vec3(0.03, 0.10, 0.32);
-        vec3 land  = mix(vec3(0.12, 0.24, 0.14), vec3(0.26, 0.30, 0.18), fbm(d * 6.0));
-        vec3 col = mix(ocean, land, mask);
-        col = mix(col, vec3(0.86, 0.92, 1.0), cloudMask * 0.45);
-
-        float terminator = smoothstep(-0.6, 0.9, d.z);
-        col *= (0.35 + 0.65 * terminator);
-
-        vec3 sunDir = normalize(vec3(0.6, 0.5, 0.7));
-        float sun = pow(max(0.0, dot(d, sunDir)), 8.0);
-        col += vec3(1.0, 0.92, 0.80) * sun * 0.55;
-
-        float rim = pow(1.0 - max(0.0, d.z), 2.6);
-        col += vec3(0.28, 0.60, 1.0) * rim * 1.25;
-
-        float halo = smoothstep(0.0, 0.35, 1.0 - max(0.0, d.z));
-        col += vec3(0.15, 0.35, 0.8) * halo * 0.35;
-
-        float alpha = 0.70 + 0.30 * rim;
-        gl_FragColor = vec4(col * alpha, alpha);
-      }
-    `,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(-42, 14, -88);
-  mesh.frustumCulled = false;
-  return { mesh, mat };
-}
-
-function makeMoon() {
-  const geo = new THREE.SphereGeometry(3.0, 72, 48);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime:           { value: 0 },
-      uRoseCenterView: { value: new THREE.Vector3() },
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */`
-      varying vec3 vDir;
-      varying float vViewZ;
-      void main() {
-        vDir = normalize(position);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewZ = mv.z;
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */`
-      uniform float uTime;
-      uniform vec3 uRoseCenterView;
-      varying vec3 vDir;
-      varying float vViewZ;
-
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      float fbm(vec2 p) {
-        float v = 0.0, a = 0.5;
-        for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; }
-        return v;
-      }
-
-      void main() {
-        if (vViewZ > uRoseCenterView.z - 4.0) discard;
-
-        vec3 d = normalize(vDir);
-        vec2 uv = d.xy / max(0.001, 0.65 + d.z * 0.35);
-
-        float base = fbm(uv * 4.0);
-        float craters = smoothstep(0.55, 0.72, fbm(uv * 9.0 + 3.0));
-        float fine = fbm(uv * 22.0);
-
-        vec3 col = vec3(0.84, 0.85, 0.90) * (0.72 + base * 0.32);
-        col = mix(col, vec3(0.58, 0.59, 0.66), craters * 0.55);
-        col *= (0.9 + fine * 0.15);
-
-        vec3 sunDir = normalize(vec3(0.5, 0.6, 0.7));
-        float sun = pow(max(0.0, dot(d, sunDir)), 6.0);
-        col += vec3(1.0, 0.96, 0.88) * sun * 0.40;
-
-        float rim = pow(1.0 - max(0.0, d.z), 2.4);
-        col += vec3(0.95, 0.97, 1.0) * rim * 0.55;
-
-        float alpha = 0.80 + 0.18 * rim;
-        gl_FragColor = vec4(col * alpha, alpha);
-      }
-    `,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(30, 10, -72);
-  mesh.frustumCulled = false;
-  return { mesh, mat };
-}
-
-const { mesh: earth, mat: earthMat } = makeEarth();
-const { mesh: moon,  mat: moonMat  } = makeMoon();
-scene.add(earth, moon);
-
-// ==================== BLOOM + ВИНЬЕТКА ====================
-let composer = null;
-let bloomPass = null;
-let gradePass = null;
-
-const degraded = localStorage.getItem('rose_degraded') === '1';
-const ENABLE_BLOOM = !degraded && (() => {
-  const cores = navigator.hardwareConcurrency || 4;
-  const mem = navigator.deviceMemory || 4;
-  return cores >= 6 && mem >= 4;
-})();
-
-if (ENABLE_BLOOM) {
-  composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-
-  bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.40, 0.70, 0.55
-  );
-  composer.addPass(bloomPass);
-
-  gradePass = new ShaderPass({
-    uniforms: {
-      tDiffuse: { value: null },
-      uTime:    { value: 0 },
-      uVig:     { value: 0.55 },
-      uGrain:   { value: 0.035 },
-    },
-    vertexShader: /* glsl */`
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse;
-      uniform float uTime;
-      uniform float uVig;
-      uniform float uGrain;
-      varying vec2 vUv;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-
-      void main() {
-        vec4 c = texture2D(tDiffuse, vUv);
-        vec2 q = vUv - 0.5;
-        float v = smoothstep(0.85, 0.15, length(q) * 1.15);
-        c.rgb *= mix(1.0, v, uVig);
-
-        float n = hash(vUv * vec2(1920.0, 1080.0) + fract(uTime) * 100.0);
-        c.rgb += (n - 0.5) * uGrain;
-        gl_FragColor = c;
-      }
-    `
-  });
-  composer.addPass(gradePass);
-}
-console.log('Bloom enabled:', ENABLE_BLOOM);
-
-// ==================== КНОПКА ПОДЕЛИТЬСЯ ====================
-document.getElementById('btnShare').addEventListener('click', async (e) => {
-  e.stopPropagation();
-  const url = location.href;
-  const text = 'Для тебя, Еся. Каждое слово — от всего сердца.';
-
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: 'Для тебя', text, url });
-      return;
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-    }
+  function popHeart(x, y) {
+    const el = document.createElement('div');
+    el.className = 'heart-pop';
+    el.textContent = '♥';
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1300);
   }
 
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(url);
-      toast('Ссылка скопирована');
-      return;
-    }
-  } catch (err) {}
+  // ==================== КНОПКА ПОДЕЛИТЬСЯ ====================
+  document.getElementById('btnShare').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const url = location.href;
+    const text = 'Для тебя, Еся. Каждое слово — от всего сердца.';
 
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = url;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    toast(ok ? 'Ссылка скопирована' : 'Скопируй вручную: ' + url, ok ? 2200 : 4000);
-  } catch (err) {
-    toast('Скопируй вручную: ' + url, 4000);
-  }
-});
-
-// ==================== КЛИК ПО РОЗЕ → ФРАЗА + СЕРДЕЧКО ====================
-const toastEl = document.getElementById('toast');
-let toastTimer = null;
-function toast(text, ms = 2200) {
-  toastEl.textContent = text;
-  toastEl.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
-}
-
-function popHeart(x, y) {
-  const el = document.createElement('div');
-  el.className = 'heart-pop';
-  el.textContent = '♥';
-  el.style.left = x + 'px';
-  el.style.top = y + 'px';
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 1300);
-}
-
-const raycaster = new THREE.Raycaster();
-const pointerNDC = new THREE.Vector2();
-const pointerWorld = new THREE.Vector3(999, 999, 999);
-
-renderer.domElement.addEventListener('pointermove', (e) => {
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-  raycaster.setFromCamera(pointerNDC, camera);
-  const hit = raycaster.intersectObject(hitSphere, false)[0];
-  if (hit) pointerWorld.copy(hit.point);
-  else pointerWorld.set(999, 999, 999);
-  uniforms.uPointer.value.copy(pointerWorld);
-});
-
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-  raycaster.setFromCamera(pointerNDC, camera);
-  const hit = raycaster.intersectObject(hitSphere, false)[0];
-  if (hit) {
-    const phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
-    toast(phrase);
-    popHeart(e.clientX, e.clientY);
-  }
-});
-
-// ==================== ТАЙМЕР СВЕРХУ + ПОДПИСЬ ====================
-(function togetherTimer() {
-  const el = document.getElementById('timer');
-  const START = new Date(2026, 7, 13, 14, 24, 0);
-  let dimTimer = null;
-
-  el.innerHTML = `<div class="label">мы вместе уже</div><div class="value"></div>`;
-  const valueEl = el.querySelector('.value');
-
-  function pad(n) { return String(n).padStart(2, '0'); }
-  function pluralDays(n) {
-    const a = n % 10, b = n % 100;
-    if (a === 1 && b !== 11) return 'день';
-    if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return 'дня';
-    return 'дней';
-  }
-
-  function tick() {
-    const now = new Date();
-    const diff = Math.max(0, now - START);
-    const totalSec = Math.floor(diff / 1000);
-    const d = Math.floor(totalSec / 86400);
-    const h = Math.floor((totalSec % 86400) / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-
-    valueEl.innerHTML =
-      `<span class="num">${d}</span> ${pluralDays(d)}` +
-      ` · <span class="num">${pad(h)}</span> ч` +
-      ` · <span class="num">${pad(m)}</span> мин` +
-      ` · <span class="num">${pad(s)}</span> с`;
-  }
-
-  function dim() {
-    el.classList.add('dim');
-    clearTimeout(dimTimer);
-    dimTimer = setTimeout(() => el.classList.remove('dim'), 1500);
-  }
-  renderer.domElement.addEventListener('pointerdown', dim);
-  window.addEventListener('touchstart', dim, { passive: true });
-
-  tick();
-  setInterval(tick, 1000);
-  setTimeout(() => el.classList.add('visible'), 3500);
-})();
-
-// ==================== АНИМАЦИЯ + АВТО-ОБЛЁТ ====================
-const clock = new THREE.Clock();
-let revealStart = null;
-let pulse = 0;
-
-const roseCenterWorld = new THREE.Vector3();
-const roseCenterView  = new THREE.Vector3();
-
-let fpsFrames = 0, fpsAcc = 0, fpsChecked = false;
-
-let lastUserInteract = 0;
-const IDLE_BEFORE_ORBIT = 8;
-
-controls.addEventListener('start', () => { lastUserInteract = clock.elapsedTime; });
-renderer.domElement.addEventListener('pointerdown', () => { lastUserInteract = clock.elapsedTime; });
-
-function animate() {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
-
-  if (revealStart === null) revealStart = t;
-  const elapsed = t - revealStart;
-  uniforms.uReveal.value = THREE.MathUtils.clamp(elapsed / 4.5, 0, 1);
-  uniforms.uTime.value = t;
-
-  if (elapsed > 4.6 && elapsed < 6.0) {
-    const k = (elapsed - 4.6) / 1.4;
-    pulse = Math.sin(k * Math.PI);
-  } else {
-    pulse = 0;
-  }
-  uniforms.uPulse.value = pulse;
-
-  starMat.uniforms.uTime.value = t;
-  auroraMat.uniforms.uTime.value = t;
-  earthMat.uniforms.uTime.value = t;
-  moonMat.uniforms.uTime.value = t;
-  if (gradePass) gradePass.uniforms.uTime.value = t;
-
-  starfield.rotation.y = t * 0.01;
-  starfield.rotation.x = 0.1 * Math.sin(t * 0.05);
-  earth.rotation.y = t * 0.01;
-  moon.rotation.y  = t * 0.02;
-
-  rose.rotation.y += dt * 0.16;
-  rose.rotation.z = 0.08 + 0.02 * Math.sin(t * 0.6);
-  hitSphere.rotation.copy(rose.rotation);
-
-  if (t - lastUserInteract > IDLE_BEFORE_ORBIT && elapsed > 5.0) {
-    const radius = camera.position.length();
-    const angle = Math.atan2(camera.position.x, camera.position.z) + dt * 0.18;
-    camera.position.x = Math.sin(angle) * radius;
-    camera.position.z = Math.cos(angle) * radius;
-  }
-
-  controls.update();
-
-  rose.getWorldPosition(roseCenterWorld);
-  roseCenterView.copy(roseCenterWorld).applyMatrix4(camera.matrixWorldInverse);
-  starMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
-  auroraMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
-  earthMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
-  moonMat.uniforms.uRoseCenterView.value.copy(roseCenterView);
-
-  if (composer) composer.render();
-  else renderer.render(scene, camera);
-
-  if (!fpsChecked) {
-    fpsFrames++; fpsAcc += dt;
-    if (fpsFrames >= 90) {
-      fpsChecked = true;
-      const fps = fpsFrames / fpsAcc;
-      if (fps < 28 && localStorage.getItem('rose_degraded') !== '1') {
-        localStorage.setItem('rose_degraded', '1');
-        console.warn('Low FPS:', fps.toFixed(1), '→ degraded mode next load');
-      }
+    if (navigator.share) {
       try {
-        localStorage.setItem('rose_cam', JSON.stringify({
-          pos: camera.position.toArray(),
-          target: controls.target.toArray(),
-        }));
-      } catch (e) {}
+        await navigator.share({ title: 'Для тебя', text, url });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
     }
-  }
-}
 
-renderer.setAnimationLoop(animate);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+        toast('Ссылка скопирована');
+        return;
+      }
+    } catch (err) {}
 
-// ==================== РЕСАЙЗ / ПАУЗА ====================
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  starMat.uniforms.uPixel.value = renderer.getPixelRatio();
-  if (composer) {
-    composer.setSize(window.innerWidth, window.innerHeight);
-    if (bloomPass) bloomPass.setSize(window.innerWidth, window.innerHeight);
-  }
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    renderer.setAnimationLoop(null);
-  } else {
-    clock.getDelta();
-    if (revealStart !== null) {
-      const cur = uniforms.uReveal.value;
-      revealStart = clock.elapsedTime - cur * 4.5;
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      toast(ok ? 'Ссылка скопирована' : 'Скопируй вручную: ' + url, ok ? 2200 : 4000);
+    } catch (err) {
+      toast('Скопируй вручную: ' + url, 4000);
     }
-    renderer.setAnimationLoop(animate);
-  }
-});
+  });
 
-setTimeout(() => document.getElementById('caption').classList.add('visible'), 3600);
+  // ==================== ТАЙМЕР СВЕРХУ ====================
+  (function togetherTimer() {
+    const el = document.getElementById('timer');
+    const START = new Date(2026, 7, 13, 14, 24, 0);
+    let dimTimer = null;
+
+    el.innerHTML = `<div class="label">мы вместе уже</div><div class="value"></div>`;
+    const valueEl = el.querySelector('.value');
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function pluralDays(n) {
+      const a = n % 10, b = n % 100;
+      if (a === 1 && b !== 11) return 'день';
+      if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return 'дня';
+      return 'дней';
+    }
+
+    function tick() {
+      const d0 = new Date();
+      const diff = Math.max(0, d0 - START);
+      const totalSec = Math.floor(diff / 1000);
+      const d = Math.floor(totalSec / 86400);
+      const h = Math.floor((totalSec % 86400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+
+      valueEl.innerHTML =
+        `<span class="num">${d}</span> ${pluralDays(d)}` +
+        ` · <span class="num">${pad(h)}</span> ч` +
+        ` · <span class="num">${pad(m)}</span> мин` +
+        ` · <span class="num">${pad(s)}</span> с`;
+    }
+
+    function dim() {
+      el.classList.add('dim');
+      clearTimeout(dimTimer);
+      dimTimer = setTimeout(() => el.classList.remove('dim'), 1500);
+    }
+    canvas.addEventListener('pointerdown', dim);
+    window.addEventListener('touchstart', dim, { passive: true });
+
+    tick();
+    setInterval(tick, 1000);
+    setTimeout(() => el.classList.add('visible'), 3500);
+  })();
+
+  // ==================== ЦВЕТ ====================
+  function hsv(h, s, v) {
+    h = ((h % 1) + 1) % 1;
+    const i = Math.floor(h * 6);
+    const f = h * 6 - i;
+    const p = v * (1 - s);
+    const q = v * (1 - f * s);
+    const t = v * (1 - (1 - f) * s);
+    let r, g, b;
+    switch (i % 6) {
+      case 0: r = v; g = t; b = p; break;
+      case 1: r = q; g = v; b = p; break;
+      case 2: r = p; g = v; b = t; break;
+      case 3: r = p; g = q; b = v; break;
+      case 4: r = t; g = p; b = v; break;
+      default: r = v; g = p; b = q; break;
+    }
+    return `rgb(${(r * 255) | 0},${(g * 255) | 0},${(b * 255) | 0})`;
+  }
+
+  // ==================== ОТРИСОВКА ====================
+  function drawStarfield(t) {
+    for (const s of stars) {
+      const tw = 0.55 + 0.45 * Math.sin(t * s.speed + s.phase);
+      const x = s.x * W;
+      const y = s.y * H;
+      ctx.globalAlpha = 0.25 + 0.55 * tw;
+      if (s.tint < 0.6) ctx.fillStyle = '#ffffff';
+      else if (s.tint < 0.8) ctx.fillStyle = '#ffd0e0';
+      else ctx.fillStyle = '#cfe0ff';
+      ctx.beginPath();
+      ctx.arc(x, y, s.r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRose(t, elapsed) {
+    const cx = W / 2;
+    const cy = H * 0.52;
+    const R = Math.min(W, H) * 0.30;
+
+    // мягкое розовое свечение под розой
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.2);
+    glow.addColorStop(0, 'rgba(255, 60, 140, 0.16)');
+    glow.addColorStop(1, 'rgba(255, 60, 140, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - R * 2.2, cy - R * 2.2, R * 4.4, R * 4.4);
+
+    // медленное покачивание всей розы
+    const tilt = Math.sin(t * 0.5) * 0.04;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot * 0.15 + tilt);
+
+    // рисуем лепестки от внешних к внутренним (сначала дальние)
+    const sorted = petals.slice().sort((a, b) => b.t - a.t);
+
+    for (const p of sorted) {
+      // раскрытие лепестка
+      const rLocal = Math.max(0, Math.min(1, (elapsed * 1.15 - p.reveal) * 2.2));
+      if (rLocal <= 0.01) continue;
+
+      const breath = 0.02 * Math.sin(t * 1.1 + p.phase);
+      const dist = R * (0.25 + 0.95 * p.dist * rLocal);
+      const a = p.angle + rot * 0.2 + Math.sin(t * 0.35 + p.phase) * 0.03;
+
+      // центр лепестка в 2D
+      const px = Math.cos(a) * dist;
+      const py = Math.sin(a) * dist;
+
+      // направление «наружу» от центра
+      const lenPx = R * p.len * (0.55 + 0.45 * rLocal) * (1 + breath);
+      const widPx = R * p.width * (0.6 + 0.4 * rLocal);
+
+      // цвет лепестка (additive)
+      const hue = p.hue + 0.05 * Math.sin(t * 0.55 + p.phase);
+      const val = (0.30 + 0.22 * p.t) * (0.8 + 0.2 * Math.sin(t * 1.3 + p.phase)) * rLocal;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(a);
+
+      // мягкий ореол лепестка
+      const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, lenPx);
+      grd.addColorStop(0, `rgba(255, 120, 190, ${0.20 * val})`);
+      grd.addColorStop(1, 'rgba(255, 120, 190, 0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(0, 0, lenPx, 0, Math.PI * 2);
+      ctx.fill();
+
+      // слова внутри лепестка
+      ctx.font = `600 ${Math.max(8, R * 0.045)}px "Georgia", "Times New Roman", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (const w of p.words) {
+        const wReveal = Math.max(0, Math.min(1, (elapsed * 1.15 - p.reveal) * 2.4 - w.u * 0.15));
+        if (wReveal <= 0.02) continue;
+
+        // позиция слова в локальных координатах лепестка
+        const wx = w.v * widPx * 0.55;
+        const wy = w.u * lenPx;
+
+        // небольшое «дыхание» и реакция на курсор
+        const bob = 1.5 * Math.sin(t * 1.2 + w.phase);
+        let bright = w.bright * (0.75 + 0.25 * Math.sin(t * 2.0 + w.phase * 3.0)) * wReveal;
+
+        if (pointer.active) {
+          const dx = (px + wx) - (pointer.x - cx);
+          const dy = (py + wy) - (pointer.y - cy);
+          const d = Math.hypot(dx, dy);
+          if (d < R * 0.55) bright *= 1 + (1 - d / (R * 0.55)) * 0.7;
+        }
+
+        // цвет слова
+        const c = hsv(hue, 0.85, 1);
+        ctx.globalAlpha = Math.min(1, 0.25 + 0.75 * bright);
+        ctx.fillStyle = c;
+        ctx.shadowColor = 'rgba(255, 70, 150, 0.9)';
+        ctx.shadowBlur = 8;
+
+        const s = 0.75 + 0.4 * w.size;
+        ctx.save();
+        ctx.translate(wx, wy + bob);
+        ctx.rotate(w.spin * 0.15 * Math.sin(t * 0.8 + w.phase));
+        ctx.scale(s, s);
+        ctx.fillText(w.phrase, 0, 0);
+        ctx.restore();
+
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  // ==================== ЦИКЛ ====================
+  let fpsChecked = false;
+  let fpsFrames = 0, fpsAcc = 0, lastT = 0;
+
+  function frame() {
+    const t = now();
+    const dt = Math.min(0.05, lastT ? t - lastT : 0.016);
+    lastT = t;
+
+    if (revealStart === null) revealStart = t;
+    const elapsed = t - revealStart;
+
+    // авто-вращение, если пользователь долго не трогал
+    if (t - lastInteract > 8) {
+      rot += dt * 0.35;
+    }
+
+    // фон
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    drawStarfield(t);
+    drawRose(t, elapsed);
+
+    // fps check (раз)
+    if (!fpsChecked) {
+      fpsFrames++; fpsAcc += dt;
+      if (fpsFrames >= 90) {
+        fpsChecked = true;
+        const fps = fpsFrames / fpsAcc;
+        if (fps < 28) console.warn('Low FPS:', fps.toFixed(1));
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+
+  setTimeout(() => document.getElementById('caption').classList.add('visible'), 3600);
+})();
 </script>
 </body>
 </html>
