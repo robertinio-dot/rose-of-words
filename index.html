@@ -29,7 +29,7 @@
     font-family: "Georgia", "Times New Roman", serif;
     font-size: 13px; line-height: 1.6; letter-spacing: 0.04em;
     color: #ffd6e0; opacity: 0; pointer-events: none;
-    transition: opacity 1.6s ease 0.4s;
+    transition: opacity 1.8s ease 1.2s;
     text-shadow: 0 0 12px rgba(255, 120, 160, 0.35);
   }
   #caption.visible { opacity: 0.55; }
@@ -57,13 +57,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // ==================== БАЗА ====================
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({
+  canvas, antialias: true, powerPreference: 'high-performance'
+});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 1);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
+scene.fog = new THREE.FogExp2(0x000000, 0.045);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, 1.4, 5.6);
@@ -79,30 +82,16 @@ controls.minPolarAngle = Math.PI * 0.18;
 controls.maxPolarAngle = Math.PI * 0.82;
 controls.target.set(0, 0.6, 0);
 
-// свет (для будущих материалов; словам пока не нужен, но пусть будет)
-scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-
 // ==================== ТЕКСТУРА СЛОВА ====================
-// Рисуем «Я люблю тебя» один раз на canvas.
 function makeWordTexture() {
   const W = 512, H = 128;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-
   ctx.clearRect(0, 0, W, H);
 
-  // мягкое неоновое свечение под текстом
-  ctx.shadowColor = 'rgba(255, 80, 140, 0.9)';
-  ctx.shadowBlur = 18;
-
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // подгоняем шрифт под ширину
-  let fontSize = 64;
   const text = 'Я люблю тебя';
+  let fontSize = 64;
   ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
   let w = ctx.measureText(text).width;
   if (w > W - 40) {
@@ -110,8 +99,15 @@ function makeWordTexture() {
     ctx.font = `600 ${fontSize}px "Georgia", "Times New Roman", serif`;
   }
 
-  // второй проход — для более плотного свечения
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // мягкое свечение
+  ctx.shadowColor = 'rgba(255, 90, 150, 0.9)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = '#ffffff';
   ctx.fillText(text, W / 2, H / 2 + 2);
+
   ctx.shadowBlur = 6;
   ctx.fillText(text, W / 2, H / 2 + 2);
 
@@ -124,8 +120,7 @@ function makeWordTexture() {
 
 const { tex: wordTex, aspect: wordAspect } = makeWordTexture();
 
-// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК (источник точек) ====================
-// Возвращает { point(u,v), normal(u,v) } — без создания меша.
+// ==================== ПАРАМЕТРИЧЕСКИЙ ЛЕПЕСТОК ====================
 function petalSurface({
   length = 1, width = 0.6,
   curl = 0.9, cup = 0.35, twist = 0.4,
@@ -149,7 +144,6 @@ function petalSurface({
     return new THREE.Vector3(xr, y, zCurl + zr);
   }
 
-  // нормаль численно, через частные производные
   function N(u, v) {
     const e = 1e-3;
     const u0 = Math.max(0, u - e), u1 = Math.min(1, u + e);
@@ -164,11 +158,9 @@ function petalSurface({
   return { P, N };
 }
 
-// ==================== ГЕНЕРАЦИЯ ЯКОРЕЙ ====================
-// Каждый якорь: { pos: Vector3 (мировые коорд. внутри rose), nrm: Vector3, part: 'petal'|'stem'|'leaf' }
+// ==================== ЯКОРЯ ====================
 const anchors = [];
 
-// --- лепестки бутона ---
 const NUM_PETALS = 18;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
@@ -184,7 +176,6 @@ for (let i = 0; i < NUM_PETALS; i++) {
     tipSharp: 0.75 - 0.25 * t
   });
 
-  // та же трансформация, что была у меша-лепестка
   const angle  = i * GOLDEN;
   const tilt   = 0.12 + 0.95 * t;
   const radius = 0.04 + 0.10 * (1 - t);
@@ -197,19 +188,17 @@ for (let i = 0; i < NUM_PETALS; i++) {
     new THREE.Euler(tilt, -angle + Math.PI / 2, 0, 'YXZ')
   );
 
-  // сколько точек на лепесток: внешние крупнее → чуть больше
   const densityU = 14 + Math.round(6 * t);
   const densityV = 9  + Math.round(4 * t);
 
   for (let iu = 0; iu <= densityU; iu++) {
-    const u = 0.06 + 0.90 * (iu / densityU); // не у самого края
+    const u = 0.06 + 0.90 * (iu / densityU);
     for (let iv = 0; iv <= densityV; iv++) {
       const v = -0.94 + 1.88 * (iv / densityV);
 
       const p = surf.P(u, v);
       const n = surf.N(u, v);
 
-      // локальные → мировые
       p.applyQuaternion(q).add(basePos);
       n.applyQuaternion(q).normalize();
 
@@ -244,18 +233,12 @@ for (let i = 0; i <= stemSegments; i++) {
       .addScaledVector(Bf, Math.sin(a))
       .normalize();
     const pos = center.clone().addScaledVector(dir, STEM_RADIUS);
-    anchors.push({ pos, nrm: dir.clone(), part: 'stem' });
+    anchors.push({ pos, nrm: dir.clone(), part: 'stem', layerT: 0 });
   }
 }
 
 // --- листья ---
-function addLeafAnchors({
-  scale = 1,
-  position = new THREE.Vector3(),
-  euler = new THREE.Euler(),
-  densityU = 10,
-  densityV = 7
-}) {
+function addLeafAnchors({ scale = 1, position, euler, densityU = 10, densityV = 7 }) {
   const surf = petalSurface({
     length: 0.55 * scale,
     width: 0.24 * scale,
@@ -274,7 +257,7 @@ function addLeafAnchors({
       const n = surf.N(u, v);
       p.applyQuaternion(q).add(position);
       n.applyQuaternion(q).normalize();
-      anchors.push({ pos: p, nrm: n, part: 'leaf' });
+      anchors.push({ pos: p, nrm: n, part: 'leaf', layerT: 0 });
     }
   }
 }
@@ -291,7 +274,6 @@ addLeafAnchors({
 });
 
 // ==================== АДАПТИВНОЕ КОЛИЧЕСТВО ====================
-// Если якорей слишком много — прореживаем, чтобы телефон не вис.
 const HARD_CAP = (() => {
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
@@ -311,25 +293,153 @@ if (anchors.length > HARD_CAP) {
 }
 console.log('Anchors:', anchors.length, '→ instanced:', finalAnchors.length);
 
-// ==================== INSTANCED MESH ====================
-// Базовая плоскость под слово: 1×1, потом масштабируем под aspect.
+// ==================== INSTANCED MESH + ШЕЙДЕР ====================
 const wordGeo = new THREE.PlaneGeometry(1, 1);
 
-const wordMat = new THREE.MeshBasicMaterial({
-  map: wordTex,
+// добавим per-instance атрибуты
+const WORDS = finalAnchors.length;
+
+const phaseAttr = new Float32Array(WORDS);   // фаза перелива/мерцания
+const partAttr  = new Float32Array(WORDS);   // 0=petal, 1=stem, 2=leaf
+const layerAttr = new Float32Array(WORDS);   // слой лепестка 0..1 (для внутренних/внешних)
+const revealAttr = new Float32Array(WORDS);  // высота появления (чем ниже, тем раньше)
+
+for (let i = 0; i < WORDS; i++) {
+  const a = finalAnchors[i];
+  phaseAttr[i] = Math.random() * Math.PI * 2;
+  partAttr[i]  = a.part === 'petal' ? 0 : (a.part === 'stem' ? 1 : 2);
+  layerAttr[i] = a.layerT ?? 0;
+  // reveal: нормируем высоту по всей розе (-1.6..1.2) → 0..1
+  revealAttr[i] = THREE.MathUtils.clamp((a.pos.y + 1.6) / 2.8, 0, 1);
+}
+
+wordGeo.setAttribute('aPhase',  new THREE.InstancedBufferAttribute(phaseAttr, 1));
+wordGeo.setAttribute('aPart',   new THREE.InstancedBufferAttribute(partAttr, 1));
+wordGeo.setAttribute('aLayer',  new THREE.InstancedBufferAttribute(layerAttr, 1));
+wordGeo.setAttribute('aReveal', new THREE.InstancedBufferAttribute(revealAttr, 1));
+
+const uniforms = {
+  uTime:      { value: 0 },
+  uReveal:    { value: 0 }, // 0..1 глобальное появление
+  uTex:       { value: wordTex },
+};
+
+const wordMat = new THREE.ShaderMaterial({
+  uniforms,
   transparent: true,
-  alphaTest: 0.08,
   depthWrite: false,
+  blending: THREE.AdditiveBlending,
   side: THREE.DoubleSide,
-  blending: THREE.AdditiveBlending, // неон
-  color: 0xffffff
+  vertexShader: /* glsl */`
+    attribute float aPhase;
+    attribute float aPart;
+    attribute float aLayer;
+    attribute float aReveal;
+
+    uniform float uTime;
+    uniform float uReveal;
+
+    varying vec2 vUv;
+    varying float vPhase;
+    varying float vPart;
+    varying float vLayer;
+    varying float vReveal;
+
+    void main() {
+      vUv = uv;
+      vPhase = aPhase;
+      vPart = aPart;
+      vLayer = aLayer;
+      vReveal = aReveal;
+
+      // локальное появление: слово проявляется, когда uReveal проходит его порог
+      float local = clamp((uReveal * 1.15 - aReveal) * 3.0, 0.0, 1.0);
+      // «выдох» — лёгкое выдвижение слова вдоль нормали при появлении
+      vec3 pos = position;
+      pos.z += (1.0 - local) * -0.15;
+
+      // небольшое «дыхание» масштаба
+      pos.xy *= mix(0.6, 1.0, local);
+
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(pos, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D uTex;
+    uniform float uTime;
+    uniform float uReveal;
+
+    varying vec2 vUv;
+    varying float vPhase;
+    varying float vPart;
+    varying float vLayer;
+    varying float vReveal;
+
+    // HSV → RGB
+    vec3 hsv2rgb(vec3 c) {
+      vec4 K = vec4(1.0, 2.0/3.0, 1.0/3.0, 3.0);
+      vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+      return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+    }
+
+    void main() {
+      vec4 tex = texture2D(uTex, vUv);
+      float alpha = tex.a;
+      if (alpha < 0.05) discard;
+
+      // локальное появление
+      float local = clamp((uReveal * 1.15 - vReveal) * 3.0, 0.0, 1.0);
+      if (local < 0.02) discard;
+
+      // ---- цвет по типу части ----
+      float hue, sat, val;
+      if (vPart < 0.5) {
+        // лепесток: внутренние — малиновый (hue ~0.94), внешние — фиолетовый (~0.78)
+        hue = mix(0.96, 0.78, vLayer);
+        // перелив: плавно двигаем hue во времени
+        hue += 0.05 * sin(uTime * 0.6 + vPhase + vLayer * 4.0);
+        sat = 0.85;
+        val = mix(0.62, 0.48, vLayer); // внутренние чуть ярче
+      } else if (vPart < 1.5) {
+        // стебель: тёмно-бордовый, почти чёрный
+        hue = 0.96;
+        sat = 0.65;
+        val = 0.22;
+      } else {
+        // листья: тёмно-бордовые с уходом в фиолет
+        hue = 0.90;
+        sat = 0.55;
+        val = 0.26;
+      }
+
+      // волна цвета по высоте (бежит снизу вверх)
+      hue += 0.03 * sin(uTime * 0.4 + vReveal * 6.0);
+
+      // мерцание отдельных слов
+      float flicker = 0.75 + 0.25 * sin(uTime * 2.0 + vPhase * 5.0);
+      // очень редкие «вспышки»
+      float spark = pow(max(0.0, sin(uTime * 0.8 + vPhase * 11.0)), 24.0);
+      float bright = (val * flicker + spark * 0.6) * local;
+
+      vec3 base = hsv2rgb(vec3(hue, sat, 1.0)) * bright;
+
+      // сам текст из текстуры — белый, поэтому умножаем на цвет
+      vec3 col = base * tex.rgb;
+
+      // ореол: чем ниже альфа — тем сильнее аддитивное свечение
+      float glow = smoothstep(0.0, 0.6, alpha);
+      col *= (0.7 + 0.6 * glow);
+
+      gl_FragColor = vec4(col, alpha * local * 0.95);
+    }
+  `
 });
 
-const WORDS = finalAnchors.length;
 const instanced = new THREE.InstancedMesh(wordGeo, wordMat, WORDS);
-instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // позже пригодится для анимации
+instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+instanced.frustumCulled = false;
 
-// базовый размер одного слова в мировых единицах
+// ---- расстановка инстансов ----
 const BASE_WORD_HEIGHT = 0.042;
 const wordW = BASE_WORD_HEIGHT * wordAspect;
 const wordH = BASE_WORD_HEIGHT;
@@ -342,40 +452,25 @@ const qSpin = new THREE.Quaternion();
 const zAxis = new THREE.Vector3(0, 0, 1);
 const upAxis = new THREE.Vector3(0, 1, 0);
 
-// псевдослучайный генератор, чтобы расстановка была стабильной
-function rand(seed) {
-  const x = Math.sin(seed * 9301 + 49297) * 233280;
-  return x - Math.floor(x);
-}
-
 for (let i = 0; i < WORDS; i++) {
   const a = finalAnchors[i];
-
-  // нормаль
   tmpN.copy(a.nrm);
 
-  // ориентируем плоскость слова: +Z плоскости → нормаль поверхности
   qAlign.setFromUnitVectors(zAxis, tmpN);
-
-  // случайный поворот вокруг нормали (чтобы слова не лежали «по линейке»)
-  const spin = rand(i * 1.37) * Math.PI * 2;
-  qSpin.setFromAxisAngle(upAxis, spin); // вокруг локальной Z после qAlign
+  const spin = phaseAttr[i] * 0.9; // используем фазу как случайный поворот
+  qSpin.setFromAxisAngle(upAxis, spin);
   tmpQ.copy(qAlign).multiply(qSpin);
 
-  // позиция: чуть над поверхностью
   dummy.position.copy(a.pos).addScaledVector(tmpN, 0.004);
 
-  // масштаб: слова чуть разного размера
-  const s = 0.82 + rand(i * 2.11) * 0.36;
+  const s = 0.82 + ((phaseAttr[i] * 0.37) % 0.36); // лёгкая вариация размера
   dummy.scale.set(wordW * s, wordH * s, 1);
 
   dummy.quaternion.copy(tmpQ);
   dummy.updateMatrix();
-
   instanced.setMatrixAt(i, dummy.matrix);
 }
 instanced.instanceMatrix.needsUpdate = true;
-instanced.frustumCulled = false; // вся роза в кадре
 
 // ==================== СБОРКА ====================
 const rose = new THREE.Group();
@@ -383,12 +478,24 @@ rose.add(instanced);
 rose.position.set(0, 0.7, 0);
 scene.add(rose);
 
-// ==================== ЦИКЛ ====================
+// ==================== АНИМАЦИЯ ====================
 const clock = new THREE.Clock();
+let revealStart = null;
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
-  rose.rotation.y += dt * 0.18;
+  const t = clock.elapsedTime;
+
+  // появление из темноты: за ~3 секунды uReveal 0→1
+  if (revealStart === null) revealStart = t;
+  const elapsed = t - revealStart;
+  uniforms.uReveal.value = THREE.MathUtils.clamp(elapsed / 3.2, 0, 1);
+  uniforms.uTime.value = t;
+
+  // плавное вращение
+  rose.rotation.y += dt * 0.16;
+
   controls.update();
   renderer.render(scene, camera);
 }
@@ -407,7 +514,7 @@ document.addEventListener('visibilitychange', () => {
   else { clock.getDelta(); animate(); }
 });
 
-setTimeout(() => document.getElementById('caption').classList.add('visible'), 1000);
+setTimeout(() => document.getElementById('caption').classList.add('visible'), 2600);
 </script>
 </body>
 </html>
